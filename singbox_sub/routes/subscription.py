@@ -4,8 +4,9 @@ import time
 from flask import Blueprint, Response, abort, request
 import ujson as json
 
-from .auth import client_ip
-from .storage import config_path, load_config_json, load_config_text, load_tokens
+from ..auth import client_ip
+from ..configs import config_path, load_config_json, load_config_text
+from ..tokens import load_tokens
 
 subscription_bp = Blueprint("subscription", __name__)
 

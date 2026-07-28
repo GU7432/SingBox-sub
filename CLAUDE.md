@@ -1,0 +1,75 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Commands
+
+```bash
+# Run the app locally (dev)
+ADMIN_PASSWORD=your-strong-password uv run python main.py
+
+# Run with uv directly
+uv run python main.py
+
+# Build Docker image
+docker build -t singbox-sub .
+
+# Run Docker container (with data volume)
+docker run --rm -p 8000:8000 -e ADMIN_PASSWORD=your-strong-password -v ./data:/app/data singbox-sub
+
+# Lint / type-check — none configured (no linter, formatter, or type checker in pyproject.toml)
+```
+
+## Project Overview
+
+SingBox-sub is a Flask app that serves [sing-box](https://github.com/SagerNet/sing-box) JSON proxy configs via token-protected subscription URLs. It includes a password-protected admin GUI at `/admin` for managing configs and users.
+
+**Deployment:** Docker-based with GitHub Actions (builds on `v*` tag pushes, publishes to GHCR). The `data/` directory (tokens + configs) is mounted as a Docker volume.
+
+## Architecture
+
+```
+main.py                          — Entry point (creates app via factory)
+singbox_sub/
+  __init__.py                    — Exports create_app
+  app.py                         — Flask app factory, registers 2 blueprints
+  settings.py                    — Path constants (DATA_DIR, TOKENS_PATH, CONFIG_DIR)
+  auth.py                        — Admin Basic-Auth, IP helpers, token generation, username validation
+  storage.py                     — Low-level atomic file write utility
+  tokens.py                      — User/token data: load_tokens, save_tokens (reads/writes data/tokens.yaml)
+  configs.py                     — Config file operations: path validation, CRUD, JSON parse/format
+  admin.py                       — Admin GUI rendering helpers: render_admin(), admin_redirect()
+  routes/
+    __init__.py                  — Empty
+    admin.py                     — Admin route handlers (Blueprint: /admin), delegates to helpers
+    subscription.py              — Subscription routes (Blueprint: /sub, /healthz)
+  templates/admin.html           — Admin page (Jinja2, Chinese UI)
+  static/admin.css               — Admin page styling
+data/                            — Runtime data (not committed; Docker volume)
+  tokens.yaml                    — Users, tokens, config bindings, IP whitelist
+  configs/                       — sing-box JSON config files
+```
+
+### Key Design Decisions
+
+- **App factory pattern** (`create_app()` in `app.py`) — allows gunicorn or dev server to create the app.
+- **Blueprints** — two separate blueprints: `admin_bp` (prefix `/admin`) and `subscription_bp` (root `/sub` and `/healthz`).
+- **ProxyFix middleware** — configured for 1 proxy hop (`x_for=1, x_proto=1, x_host=1`), expecting a reverse proxy in front.
+- **Atomic file writes** — `storage.atomic_write_text()` writes via temp file + `os.replace` to avoid partial writes.
+- **Config name validation** — `sanitize_config_name()` enforces `.json` extension, no path traversal, alphanumeric + safe chars only.
+- **In-memory pull throttle** — `subscription._last_pull` dict tracks per-user pull intervals from `tokens.yaml` `min_pull_interval` (default 1800s).
+- **ETag-based caching** — subscription responses use SHA-256 of sorted JSON as ETag; clients can send `If-None-Match` for 304 responses.
+- **Admin auth** — HTTP Basic Auth, username always `admin`, password from `ADMIN_PASSWORD` env var. Uses `secrets.compare_digest` for timing-safe comparison.
+- **Token generation** — `secrets.token_urlsafe(64)` for user tokens.
+
+### Data Flow
+
+1. Admin creates/uploades JSON configs in the GUI → stored in `data/configs/`
+2. Admin creates users with a config binding → stored in `data/tokens.yaml`
+3. Client fetches `GET /sub?u=<username>&t=<token>` → validated against `tokens.yaml` → returns the bound JSON config
+
+### Dependencies
+
+- Python 3.10 (hard-pinned in `pyproject.toml` and `.python-version`)
+- Flask 3.0, gunicorn, PyYAML, ujson, python-dotenv
+- Dependency management: `uv` (astral-sh), with `uv.lock` for reproducible builds

@@ -1,8 +1,8 @@
 from flask import Flask
 from werkzeug.middleware.proxy_fix import ProxyFix
 
-from .admin import admin_bp
-from .subscription import subscription_bp
+from .routes.admin import admin_bp
+from .routes.subscription import subscription_bp
 
 
 def create_app():
