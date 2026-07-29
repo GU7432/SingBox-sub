@@ -44,6 +44,7 @@ data/**/*.local.*
 data/
 
 # Editor and OS files
+.zed/
 .vscode/
 .idea/
 *.swp
