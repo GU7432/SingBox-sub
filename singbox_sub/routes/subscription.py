@@ -1,8 +1,8 @@
 import hashlib
 import time
 
-from flask import Blueprint, Response, abort, request
 import ujson as json
+from flask import Blueprint, Response, abort, request
 
 from ..auth import client_ip
 from ..configs import config_path, load_config_json, load_config_text

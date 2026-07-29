@@ -5,12 +5,11 @@ from ..auth import admin_auth_required, generate_token, username_is_valid
 from ..configs import (
     config_path,
     create_config,
-    delete_config,
-    list_configs,
-    load_config_text,
-    parse_json_text,
     sanitize_config_name,
     save_config_text,
+)
+from ..configs import (
+    delete_config as configs_delete,
 )
 from ..tokens import load_tokens, save_tokens
 
@@ -88,7 +87,7 @@ def delete_config(name):
             names = ", ".join(sorted(used_by))
             return admin_redirect(f"無法刪除，這個 config 正在被使用者使用：{names}", "error", name)
 
-        delete_config(name)
+        configs_delete(name)
     except ValueError as exc:
         return admin_redirect(str(exc), "error")
 

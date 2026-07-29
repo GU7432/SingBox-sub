@@ -1,6 +1,6 @@
 from flask import redirect, render_template, url_for
 
-from .configs import config_path, list_configs, load_config_text, sanitize_config_name
+from .configs import config_path, list_configs, load_config_text
 from .tokens import load_tokens
 
 
