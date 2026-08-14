@@ -134,6 +134,25 @@ def users():
     return admin_redirect(f"已儲存使用者：{username}", selected_config=selected_config)
 
 
+@admin_bp.route("/users/<name>/config", methods=["POST"])
+@admin_auth_required
+def edit_user_config(name):
+    new_config = (request.form.get("config") or "").strip()
+    try:
+        new_config = sanitize_config_name(new_config)
+        if not config_path(new_config).exists():
+            raise ValueError("指定的 config 不存在")
+        tokens = load_tokens()
+        users = tokens.setdefault("users", {})
+        if name not in users:
+            raise ValueError("找不到指定使用者")
+        users[name]["config"] = new_config
+        save_tokens(tokens)
+    except ValueError as exc:
+        return admin_redirect(str(exc), "error")
+    return admin_redirect(f"已變更 {name} 的 config 為 {new_config}")
+
+
 @admin_bp.route("/users/<name>/delete", methods=["POST"])
 @admin_auth_required
 def delete_user(name):
