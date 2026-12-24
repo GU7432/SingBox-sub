@@ -135,6 +135,13 @@ class GitSyncTest(unittest.TestCase):
             self.assertEqual(send(b'{"ref": "refs/heads/main"}'), 202)
             trigger.assert_called_once()
 
+    def test_admin_folder_browser(self):
+        gitsync.run_sync()
+        page = self.client.get("/admin?config=home/phone.json", auth=("admin", "pw")).get_data(as_text=True)
+        self.assertIn('<optgroup label="公司/">', page)
+        self.assertEqual(page.count('<details class="config-folder" open>'), 1)
+        self.assertEqual(page.count('<details class="config-folder" >'), 1)
+
     def test_config_names(self):
         for name in ("../a.json", "a/../b.json", "/a.json", "a//b.json", ".git/a.json", "a\\b.json", "a.txt"):
             with self.assertRaises(ValueError, msg=name):

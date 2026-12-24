@@ -12,6 +12,30 @@ def admin_redirect(message, message_type="ok", selected_config=None):
     return redirect(url_for("admin.index", **args))
 
 
+def build_config_tree(configs):
+    """把 config 路徑整理成巢狀資料夾，供左側的檔案瀏覽器使用。"""
+    root = {"path": "", "folders": {}, "files": [], "count": 0}
+    for config in configs:
+        node = root
+        node["count"] += 1
+        for folder in config.split("/")[:-1]:
+            path = f"{node['path']}{folder}/"
+            node = node["folders"].setdefault(
+                folder, {"path": path, "folders": {}, "files": [], "count": 0}
+            )
+            node["count"] += 1
+        node["files"].append(config)
+    return root
+
+
+def group_configs(configs):
+    """依資料夾分組，供下拉選單的 optgroup 使用；根目錄的 key 是空字串。"""
+    groups = {"": []}
+    for config in configs:
+        groups.setdefault(config.rpartition("/")[0], []).append(config)
+    return groups
+
+
 def render_admin(message=None, message_type="ok", selected_config=None, selected_json=None):
     tokens = load_tokens()
     users = tokens.get("users", {}) or {}
@@ -46,6 +70,8 @@ def render_admin(message=None, message_type="ok", selected_config=None, selected
     return render_template(
         "admin.html",
         configs=configs,
+        config_tree=build_config_tree(configs),
+        config_groups=group_configs(configs),
         config_users=config_users,
         users=users,
         subscription_urls=subscription_urls,

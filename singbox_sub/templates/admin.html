@@ -1,3 +1,55 @@
+{% macro config_options(selected) %}
+  {% for folder, names in config_groups.items() %}
+    {% if folder %}<optgroup label="{{ folder }}/">{% endif %}
+    {% for name in names %}
+      <option value="{{ name }}" {% if name == selected %}selected{% endif %}>{{ name }}</option>
+    {% endfor %}
+    {% if folder %}</optgroup>{% endif %}
+  {% endfor %}
+{% endmacro %}
+
+{% macro config_folder(node) %}
+  {% for name, folder in node.folders.items() %}
+    <details class="config-folder" {% if (selected_config or '').startswith(folder.path) %}open{% endif %}>
+      <summary>{{ name }}/ <span>{{ folder.count }}</span></summary>
+      <div class="config-folder-body">{{ config_folder(folder) }}</div>
+    </details>
+  {% endfor %}
+  {% for config in node.files %}
+            {% set used_by = config_users.get(config, []) %}
+            {% set managed = sync_enabled and config in (sync_state.files or []) %}
+            <article class="config-row {{ 'active' if config == selected_config else '' }}">
+              <a class="config-link" href="{{ url_for('admin.index', config=config) }}">
+                <strong>{{ config.split('/')[-1] }}</strong>
+                {% if used_by %}
+                  <span>使用中：{{ used_by | join(', ') }}</span>
+                {% else %}
+                  <span>未被使用者引用</span>
+                {% endif %}
+                {% if sync_enabled and not managed %}
+                  <span class="sync-error">不在 repo 中，不會再更新</span>
+                {% endif %}
+              </a>
+
+              {% if not managed %}
+              <form
+                method="post"
+                action="{{ url_for('admin.delete_config', name=config) }}"
+                onsubmit='return confirm({{ ("確定要刪除 " ~ config ~ " 嗎？") | tojson }});'
+              >
+                <button
+                  class="danger quiet"
+                  type="submit"
+                  {% if used_by %}disabled title="此 config 仍被使用者引用"{% endif %}
+                >
+                  刪除
+                </button>
+              </form>
+              {% endif %}
+            </article>
+  {% endfor %}
+{% endmacro %}
+
 <!doctype html>
 <html lang="zh-Hant">
 <head>
@@ -69,41 +121,11 @@
         {% endif %}
 
         <div class="config-list">
-          {% for config in configs %}
-            {% set used_by = config_users.get(config, []) %}
-            {% set managed = sync_enabled and config in (sync_state.files or []) %}
-            <article class="config-row {{ 'active' if config == selected_config else '' }}">
-              <a class="config-link" href="{{ url_for('admin.index', config=config) }}">
-                <strong>{{ config }}</strong>
-                {% if used_by %}
-                  <span>使用中：{{ used_by | join(', ') }}</span>
-                {% else %}
-                  <span>未被使用者引用</span>
-                {% endif %}
-                {% if sync_enabled and not managed %}
-                  <span class="sync-error">不在 repo 中，不會再更新</span>
-                {% endif %}
-              </a>
-
-              {% if not managed %}
-              <form
-                method="post"
-                action="{{ url_for('admin.delete_config', name=config) }}"
-                onsubmit='return confirm({{ ("確定要刪除 " ~ config ~ " 嗎？") | tojson }});'
-              >
-                <button
-                  class="danger quiet"
-                  type="submit"
-                  {% if used_by %}disabled title="此 config 仍被使用者引用"{% endif %}
-                >
-                  刪除
-                </button>
-              </form>
-              {% endif %}
-            </article>
+          {% if configs %}
+            {{ config_folder(config_tree) }}
           {% else %}
             <p class="empty">尚未建立 config。</p>
-          {% endfor %}
+          {% endif %}
         </div>
       </aside>
 
@@ -120,9 +142,7 @@
 
           <form method="get" action="{{ url_for('admin.index') }}" class="select-form">
             <select name="config" aria-label="選擇 config">
-              {% for config in configs %}
-                <option value="{{ config }}" {% if config == selected_config %}selected{% endif %}>{{ config }}</option>
-              {% endfor %}
+              {{ config_options(selected_config) }}
             </select>
             <button class="secondary" type="submit">切換</button>
           </form>
@@ -162,9 +182,7 @@
         <div>
           <label for="config">Config</label>
           <select id="config" name="config" required>
-            {% for config in configs %}
-              <option value="{{ config }}">{{ config }}</option>
-            {% endfor %}
+            {{ config_options(selected_config) }}
           </select>
         </div>
 
@@ -188,9 +206,7 @@
               <strong>{{ username }}</strong>
               <form class="inline-config-form" method="post" action="{{ url_for('admin.edit_user_config', name=username) }}">
                 <select name="config" aria-label="變更 config">
-                  {% for c in configs %}
-                    <option value="{{ c }}" {% if c == info.config %}selected{% endif %}>{{ c }}</option>
-                  {% endfor %}
+                  {{ config_options(info.config) }}
                 </select>
                 <button class="secondary quiet" type="submit">變更</button>
               </form>
