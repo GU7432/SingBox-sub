@@ -1,4 +1,9 @@
+{% macro icon(name) %}<svg class="icon" aria-hidden="true"><use href="#i-{{ name }}"></use></svg>{% endmacro %}
+
 {% macro config_options(selected) %}
+  {% if selected and selected not in configs %}
+    <option value="" selected disabled>{{ selected }}（檔案不存在）</option>
+  {% endif %}
   {% for folder, names in config_groups.items() %}
     {% if folder %}<optgroup label="{{ folder }}/">{% endif %}
     {% for name in names %}
@@ -11,7 +16,7 @@
 {% macro config_folder(node) %}
   {% for name, folder in node.folders.items() %}
     <details class="config-folder" {% if (selected_config or '').startswith(folder.path) %}open{% endif %}>
-      <summary><span class="folder-name">{{ name }}/</span><span class="count">{{ folder.count }}</span></summary>
+      <summary>{{ icon('folder') }}<span class="folder-name">{{ name }}</span><span class="count">{{ folder.count }}</span></summary>
       <div class="config-folder-body">{{ config_folder(folder) }}</div>
     </details>
   {% endfor %}
@@ -19,23 +24,21 @@
     {% set used_by = config_users.get(config, []) %}
     {% set managed = sync_enabled and config in (sync_state.files or []) %}
     <div class="config-row {{ 'active' if config == selected_config else '' }}">
-      <a class="config-link" href="{{ url_for('admin.index', config=config) }}" {% if config == selected_config %}aria-current="page"{% endif %}>
-        <span class="config-name">{{ config.split('/')[-1] }}</span>
-        {% if used_by %}<span class="config-note">使用中：{{ used_by | join(', ') }}</span>{% endif %}
-        {% if sync_enabled and not managed %}<span class="config-note warn">不在 repo 中，不會再更新</span>{% endif %}
+      <a class="config-link" href="{{ url_for('admin.index', config=config, _anchor='configs-title') }}" {% if config == selected_config %}aria-current="page"{% endif %}>
+        {{ icon('file') }}
+        <span class="config-text">
+          <span class="config-name">{{ config.split('/')[-1] }}</span>
+          {% if used_by %}<span class="config-note">{{ used_by | join('、') }} 使用中</span>{% endif %}
+          {% if sync_enabled and not managed %}<span class="config-note warn">不在 repo 中，不會再更新</span>{% endif %}
+        </span>
       </a>
-      {% if not managed %}
+      {% if not managed and not used_by %}
         <form
           method="post"
           action="{{ url_for('admin.delete_config', name=config) }}"
           onsubmit='return confirm({{ ("確定要刪除 " ~ config ~ " 嗎？") | tojson }});'
         >
-          <button
-            class="text danger"
-            type="submit"
-            aria-label="刪除 {{ config }}"
-            {% if used_by %}disabled title="此 config 仍被使用者引用"{% endif %}
-          >刪除</button>
+          <button class="icon-button danger" type="submit" title="刪除" aria-label="刪除 {{ config }}">{{ icon('trash') }}</button>
         </form>
       {% endif %}
     </div>
@@ -48,149 +51,159 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
-  <title>SingBox-sub Admin</title>
+  <title>SingBox-sub</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='admin.css') }}">
 </head>
 <body>
-  <header class="topbar">
-    <h1>SingBox-sub</h1>
-    <p>{{ configs | length }} 個 config，{{ users | length }} 位使用者</p>
-  </header>
+  <svg hidden>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3.5 7.5a2 2 0 0 1 2-2h3.8l2.2 2.5h7a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M13.5 3.5H8a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V8zM13.5 3.5V8H18"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M5 7h14M10 4h4M7 7l.8 11.2A2 2 0 0 0 9.8 20h4.400a2 2 0 0 0 2-1.800L17 7M10.5 11v5M13.5 11v5"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="11" rx="2.5"/><path d="M15.5 8.500V7A2.5 2.5 0 0 0 13 4.500H7A2.5 2.5 0 0 0 4.5 7v6A2.5 2.5 0 0 0 7 15.500h1.5"/></symbol>
+    <symbol id="i-sync" viewBox="0 0 24 24"><path d="M19.5 11a7.6 7.6 0 0 0-13.7-3.500L4.5 9M4.5 4.500V9H9M4.5 13a7.6 7.6 0 0 0 13.7 3.500l1.3-1.500M19.5 19.500V15H15"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5.500v13M5.5 12h13"/></symbol>
+  </svg>
 
-  <main>
-    {% if message %}
-      <div class="message {{ 'error' if message_type == 'error' else '' }}" role="{{ 'alert' if message_type == 'error' else 'status' }}">{{ message }}</div>
-    {% endif %}
-
-    {% if sync_enabled %}
-      <section class="sync-bar {{ 'failed' if sync_state.error else ('synced' if sync_state.commit else '') }}" aria-label="Git 同步狀態">
-        <div class="sync-info">
-          <p class="sync-title">
-            {% if sync_state.error %}上次同步失敗{% elif sync_state.commit %}已與 Git 同步{% else %}尚未同步成功{% endif %}
+  <div class="page">
+    <header class="topbar">
+      <h1>SingBox-sub</h1>
+      {% if sync_enabled %}
+        <div class="sync">
+          <p class="sync-status {{ 'failed' if sync_state.error else ('synced' if sync_state.commit else '') }}">
+            {% if sync_state.error %}同步失敗{% elif sync_state.commit %}已同步{% else %}尚未同步{% endif %}
           </p>
-          <p>
-            Branch <code>{{ sync_branch }}</code>{% if sync_state.commit %}，commit <code>{{ sync_state.commit[:8] }}</code>，{{ sync_state.synced_at }}{% endif %}
+          <p class="sync-detail">
+            {{ sync_branch }}{% if sync_state.commit %} · {{ sync_state.commit[:8] }} · <time data-utc="{{ sync_state.synced_at }}">{{ sync_state.synced_at }}</time>{% endif %}
           </p>
-          {% if sync_state.error %}<p class="sync-problem">{{ sync_state.error_at }}：{{ sync_state.error }}</p>{% endif %}
-          {% for warning in sync_state.warnings or [] %}<p class="sync-problem">{{ warning }}</p>{% endfor %}
-          {% if not webhook_enabled %}<p>未設定 webhook secret，只會定時或手動同步。</p>{% endif %}
+          <form method="post" action="{{ url_for('admin.sync_configs') }}">
+            <button class="soft" type="submit">{{ icon('sync') }}立即同步</button>
+          </form>
         </div>
-        <form method="post" action="{{ url_for('admin.sync_configs') }}">
-          <button class="secondary" type="submit">立即同步</button>
-        </form>
-      </section>
-    {% endif %}
+      {% endif %}
+    </header>
 
-    <section class="workspace">
-      <aside class="files" aria-labelledby="configs-title">
-        <h2 id="configs-title">Configs</h2>
+    <main>
+      {% if message %}
+        <p class="message {{ 'error' if message_type == 'error' else '' }}" role="{{ 'alert' if message_type == 'error' else 'status' }}">{{ message }}</p>
+      {% endif %}
+      {% if sync_enabled %}
+        {% if sync_state.error %}<p class="message error">上次同步失敗（{{ sync_state.error_at }}）：{{ sync_state.error }}</p>{% endif %}
+        {% for warning in sync_state.warnings or [] %}<p class="message warn">{{ warning }}</p>{% endfor %}
+        {% if not webhook_enabled %}<p class="message warn">未設定 webhook secret，只會定時或手動同步。</p>{% endif %}
+      {% endif %}
 
-        {% if not sync_enabled %}
-          <details class="add-config" {% if not configs %}open{% endif %}>
-            <summary>新增或上傳</summary>
-            <form method="post" action="{{ url_for('admin.new_config') }}">
-              <label for="new_config_name">空白 config</label>
-              <div class="inline-fields">
-                <input id="new_config_name" name="name" required placeholder="home/phone.json">
-                <button class="secondary" type="submit">新增</button>
+      <section aria-labelledby="users-title">
+        <div class="section-head">
+          <h2 id="users-title">使用者</h2>
+        </div>
+
+        <div class="user-list">
+          {% for username, info in users.items() %}
+            <article class="user-row">
+              <span class="avatar tint-{{ loop.index0 % 4 }}" aria-hidden="true">{{ username[0] | upper }}</span>
+              <h3>{{ username }}</h3>
+              <form class="bind-form" method="post" action="{{ url_for('admin.edit_user_config', name=username) }}">
+                <select name="config" aria-label="{{ username }} 使用的 config" autocomplete="off" required>
+                  {{ config_options(info.config) }}
+                </select>
+                <button type="submit">套用</button>
+              </form>
+              <button class="soft copy-button" type="button" aria-label="複製 {{ username }} 的訂閱網址" data-copy-text="{{ subscription_urls[username] }}">{{ icon('copy') }}<span>複製訂閱網址</span></button>
+              <form method="post" action="{{ url_for('admin.delete_user', name=username) }}" onsubmit='return confirm({{ ("確定要刪除使用者 " ~ username ~ " 嗎？") | tojson }});'>
+                <button class="icon-button danger" type="submit" title="刪除" aria-label="刪除使用者 {{ username }}">{{ icon('trash') }}</button>
+              </form>
+            </article>
+          {% else %}
+            <p class="empty">還沒有使用者，新增一位就能取得訂閱網址。</p>
+          {% endfor %}
+
+          <details class="add-user" {% if not users %}open{% endif %}>
+            <summary>{{ icon('plus') }}新增使用者</summary>
+            <form class="user-form" method="post" action="{{ url_for('admin.users') }}">
+              <div>
+                <label for="username">使用者名稱</label>
+                <input id="username" name="username" required pattern="[A-Za-z0-9_.\-]{1,64}" placeholder="gfw">
               </div>
-            </form>
-            <form method="post" action="{{ url_for('admin.upload_config') }}" enctype="multipart/form-data">
-              <label for="file">JSON 檔案</label>
-              <div class="inline-fields">
-                <input id="file" type="file" name="file" accept=".json,application/json" required>
-                <button class="secondary" type="submit">上傳</button>
+              <div>
+                <label for="config">Config</label>
+                <select id="config" name="config" required>
+                  {{ config_options(selected_config) }}
+                </select>
               </div>
+              <div>
+                <label for="token">Token</label>
+                <input id="token" name="token" placeholder="留空會自動產生">
+              </div>
+              <label class="checkbox-field">
+                <input type="checkbox" name="generate_token" value="1" checked>
+                自動產生 token
+              </label>
+              <button type="submit">儲存使用者</button>
             </form>
           </details>
-        {% endif %}
-
-        <nav class="config-list" aria-label="Config 檔案">
-          {% if configs %}
-            {{ config_folder(config_tree) }}
-          {% else %}
-            <p class="empty">尚未建立 config。</p>
-          {% endif %}
-        </nav>
-      </aside>
-
-      <section class="editor" aria-labelledby="editor-title">
-        {% if selected_config %}
-          <form class="editor-form" method="post" action="{{ url_for('admin.save_config', name=selected_config) }}">
-            <div class="editor-head">
-              <h2 id="editor-title">{{ selected_config }}</h2>
-              <div class="actions">
-                {% if sync_enabled %}<span class="readonly-note">唯讀，請在 repo 修改</span>{% endif %}
-                <a class="button secondary" href="{{ url_for('admin.load_config', name=selected_config) }}">重新載入</a>
-                {% if not sync_enabled %}<button type="submit">驗證並儲存</button>{% endif %}
-              </div>
-            </div>
-            <textarea id="json_text" name="json_text" spellcheck="false" wrap="off" aria-label="Config JSON" {% if sync_enabled %}readonly{% endif %}>{{ selected_json }}</textarea>
-          </form>
-        {% else %}
-          <div class="empty-state">
-            <h2 id="editor-title">{{ '還沒有同步到 config' if sync_enabled else '還沒有可編輯的 config' }}</h2>
-            <p>{{ '確認 repo 設定後，按上方的「立即同步」。' if sync_enabled else '從左側新增空白檔案，或上傳既有的 sing-box JSON。' }}</p>
-          </div>
-        {% endif %}
+        </div>
       </section>
-    </section>
 
-    <section class="users" aria-labelledby="users-title">
-      <h2 id="users-title">使用者與訂閱網址</h2>
+      <section aria-labelledby="configs-title">
+        <div class="section-head">
+          <h2 id="configs-title">設定檔</h2>
+          {% if sync_enabled %}<p>由 git repo 管理，這裡只供檢視</p>{% endif %}
+        </div>
 
-      <div class="user-list">
-        {% for username, info in users.items() %}
-          <article class="user-row">
-            <h3>{{ username }}</h3>
-            <form class="inline-fields" method="post" action="{{ url_for('admin.edit_user_config', name=username) }}">
-              <select name="config" aria-label="變更 {{ username }} 的 config">
-                {{ config_options(info.config) }}
-              </select>
-              <button class="secondary" type="submit">變更</button>
+        <div class="workspace">
+          <aside class="files">
+            {% if not sync_enabled %}
+              <details class="add-config" {% if not configs %}open{% endif %}>
+                <summary>{{ icon('plus') }}新增或上傳</summary>
+                <form method="post" action="{{ url_for('admin.new_config') }}">
+                  <label for="new_config_name">空白 config</label>
+                  <div class="inline-fields">
+                    <input id="new_config_name" name="name" required placeholder="home/phone.json">
+                    <button class="soft" type="submit">新增</button>
+                  </div>
+                </form>
+                <form method="post" action="{{ url_for('admin.upload_config') }}" enctype="multipart/form-data">
+                  <label for="file">JSON 檔案</label>
+                  <div class="inline-fields">
+                    <input id="file" type="file" name="file" accept=".json,application/json" required>
+                    <button class="soft" type="submit">上傳</button>
+                  </div>
+                </form>
+              </details>
+            {% endif %}
+
+            <nav class="config-list" aria-label="設定檔清單">
+              {% if configs %}
+                {{ config_folder(config_tree) }}
+              {% else %}
+                <p class="empty">還沒有設定檔。</p>
+              {% endif %}
+            </nav>
+          </aside>
+
+          {% if selected_config %}
+            <form class="editor" method="post" action="{{ url_for('admin.save_config', name=selected_config) }}">
+              <div class="editor-head">
+                <h3>{{ selected_config }}</h3>
+                {% if not sync_enabled %}
+                  <div class="inline-fields">
+                    <a class="button soft" href="{{ url_for('admin.load_config', name=selected_config) }}">重新載入</a>
+                    <button type="submit">驗證並儲存</button>
+                  </div>
+                {% endif %}
+              </div>
+              <textarea id="json_text" name="json_text" spellcheck="false" wrap="off" aria-label="Config JSON" {% if sync_enabled %}readonly{% endif %}>{{ selected_json }}</textarea>
             </form>
-            <div class="subscription-cell">
-              <code>{{ subscription_urls[username] }}</code>
-              <button
-                class="secondary copy-button"
-                type="button"
-                aria-label="複製 {{ username }} 的訂閱網址"
-                data-copy-text="{{ subscription_urls[username] }}"
-              >複製</button>
+          {% else %}
+            <div class="empty-state">
+              <h3>{{ '還沒有同步到設定檔' if sync_enabled else '還沒有設定檔' }}</h3>
+              <p>{{ '確認 repo 設定後，按右上方的「立即同步」。' if sync_enabled else '從左側新增空白檔案，或上傳既有的 sing-box JSON。' }}</p>
             </div>
-            <form method="post" action="{{ url_for('admin.delete_user', name=username) }}" onsubmit='return confirm({{ ("確定要刪除使用者 " ~ username ~ " 嗎？") | tojson }});'>
-              <button class="text danger" type="submit" aria-label="刪除使用者 {{ username }}">刪除</button>
-            </form>
-          </article>
-        {% else %}
-          <p class="empty">尚未建立使用者。</p>
-        {% endfor %}
-      </div>
-
-      <form class="user-form" method="post" action="{{ url_for('admin.users') }}">
-        <h3>新增使用者</h3>
-        <div>
-          <label for="username">使用者名稱</label>
-          <input id="username" name="username" required pattern="[A-Za-z0-9_.\-]{1,64}" placeholder="gfw">
+          {% endif %}
         </div>
-        <div>
-          <label for="config">Config</label>
-          <select id="config" name="config" required>
-            {{ config_options(selected_config) }}
-          </select>
-        </div>
-        <div>
-          <label for="token">Token</label>
-          <input id="token" name="token" placeholder="留空會自動產生">
-        </div>
-        <label class="checkbox-field">
-          <input type="checkbox" name="generate_token" value="1" checked>
-          自動產生 token
-        </label>
-        <button type="submit">儲存使用者</button>
-      </form>
-    </section>
-  </main>
+      </section>
+    </main>
+  </div>
 
   <script>
     // 檔案清單有自己的捲軸，換頁後讓目前的檔案保持可見。
@@ -201,21 +214,82 @@
       list.scrollTop = offset - list.clientHeight / 2;
     }
 
-    document.querySelectorAll(".copy-button").forEach((button) => {
-      const originalText = button.textContent;
-      button.addEventListener("click", async () => {
-        try {
-          await navigator.clipboard.writeText(button.dataset.copyText || "");
-          button.textContent = "已複製";
-        } catch {
-          const code = button.closest(".subscription-cell").querySelector("code");
-          window.getSelection().selectAllChildren(code);
-          button.textContent = "請手動複製";
-        }
+    // 「套用」只在選了不同的 config 後出現。
+    document.querySelectorAll(".bind-form").forEach((form) => {
+      const select = form.querySelector("select");
+      const button = form.querySelector("button");
+      const initial = select.value;
+      button.hidden = true;
+      select.addEventListener("change", () => {
+        button.hidden = select.value === initial;
+      });
+    });
 
-        window.setTimeout(() => {
-          button.textContent = originalText;
-        }, 1600);
+    // 同步時間改為相對時間，滑鼠停留可看當地時間。
+    document.querySelectorAll("time[data-utc]").forEach((element) => {
+      const date = new Date(element.dataset.utc.replace(" UTC", "Z").replace(" ", "T"));
+      if (Number.isNaN(date.getTime())) return;
+      const minutes = Math.max(0, Math.floor((Date.now() - date) / 60000));
+      element.title = date.toLocaleString();
+      if (minutes < 1) element.textContent = "剛剛";
+      else if (minutes < 60) element.textContent = `${minutes} 分鐘前`;
+      else if (minutes < 1440) element.textContent = `${Math.floor(minutes / 60)} 小時前`;
+      else element.textContent = `${Math.floor(minutes / 1440)} 天前`;
+    });
+
+    // 唯讀時改用有語法色彩的檢視；檔案太大就維持純文字。
+    const source = document.querySelector("#json_text[readonly]");
+    if (source && source.value.length < 500000) {
+      const view = document.createElement("pre");
+      view.className = "json-view";
+      view.tabIndex = 0;
+      view.setAttribute("aria-label", "Config JSON");
+      const text = source.value;
+      const pattern = /("(?:\\.|[^"\\])*")(\s*:)?|\b(?:true|false|null)\b|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g;
+      let position = 0;
+      for (const match of text.matchAll(pattern)) {
+        view.append(text.slice(position, match.index));
+        const span = document.createElement("span");
+        span.className = match[2] ? "json-key" : match[1] ? "json-string" : "json-value";
+        span.textContent = match[1] || match[0];
+        view.append(span, match[2] || "");
+        position = match.index + match[0].length;
+      }
+      view.append(text.slice(position));
+      source.hidden = true;
+      source.after(view);
+    }
+
+    async function copyText(text) {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch {
+        // 非 HTTPS 頁面不能使用 clipboard API。
+        const field = document.createElement("textarea");
+        field.value = text;
+        field.className = "copy-buffer";
+        document.body.append(field);
+        field.select();
+        const copied = document.execCommand("copy");
+        field.remove();
+        return copied;
+      }
+    }
+
+    document.querySelectorAll(".copy-button").forEach((button) => {
+      const label = button.querySelector("span");
+      const originalText = label.textContent;
+      button.addEventListener("click", async () => {
+        const text = button.dataset.copyText;
+        if (await copyText(text)) {
+          label.textContent = "已複製";
+          window.setTimeout(() => {
+            label.textContent = originalText;
+          }, 1600);
+        } else {
+          window.prompt("請手動複製訂閱網址", text);
+        }
       });
     });
   </script>
