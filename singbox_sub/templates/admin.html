@@ -28,10 +28,28 @@
         <div class="panel-head">
           <div>
             <h2 id="configs-title">Configs</h2>
-            <p>新增、上傳、切換與刪除設定檔。</p>
+            <p>{{ '由 git repo 同步，此處唯讀。' if sync_enabled else '新增、上傳、切換與刪除設定檔。' }}</p>
           </div>
         </div>
 
+        {% if sync_enabled %}
+        <div class="sync-box">
+          <p>Branch：{{ sync_branch }}</p>
+          {% if sync_state.commit %}
+            <p>Commit：{{ sync_state.commit[:8] }}（{{ sync_state.synced_at }}）</p>
+          {% else %}
+            <p>尚未同步成功。</p>
+          {% endif %}
+          {% if not webhook_enabled %}<p>未設定 webhook secret，只會定時或手動同步。</p>{% endif %}
+          {% if sync_state.error %}
+            <p class="sync-error">上次同步失敗（{{ sync_state.error_at }}）：{{ sync_state.error }}</p>
+          {% endif %}
+          {% for warning in sync_state.warnings or [] %}<p class="sync-error">{{ warning }}</p>{% endfor %}
+          <form method="post" action="{{ url_for('admin.sync_configs') }}">
+            <button type="submit">立即同步</button>
+          </form>
+        </div>
+        {% else %}
         <form class="compact-form" method="post" action="{{ url_for('admin.new_config') }}">
           <label for="new_config_name">新增空白 config</label>
           <div class="inline-fields">
@@ -48,9 +66,12 @@
           </div>
         </form>
 
+        {% endif %}
+
         <div class="config-list">
           {% for config in configs %}
             {% set used_by = config_users.get(config, []) %}
+            {% set managed = sync_enabled and config in (sync_state.files or []) %}
             <article class="config-row {{ 'active' if config == selected_config else '' }}">
               <a class="config-link" href="{{ url_for('admin.index', config=config) }}">
                 <strong>{{ config }}</strong>
@@ -59,12 +80,16 @@
                 {% else %}
                   <span>未被使用者引用</span>
                 {% endif %}
+                {% if sync_enabled and not managed %}
+                  <span class="sync-error">不在 repo 中，不會再更新</span>
+                {% endif %}
               </a>
 
+              {% if not managed %}
               <form
                 method="post"
                 action="{{ url_for('admin.delete_config', name=config) }}"
-                onsubmit="return confirm('確定要刪除 {{ config }} 嗎？');"
+                onsubmit='return confirm({{ ("確定要刪除 " ~ config ~ " 嗎？") | tojson }});'
               >
                 <button
                   class="danger quiet"
@@ -74,6 +99,7 @@
                   刪除
                 </button>
               </form>
+              {% endif %}
             </article>
           {% else %}
             <p class="empty">尚未建立 config。</p>
@@ -84,11 +110,11 @@
       <section class="panel editor-panel" aria-labelledby="editor-title">
         <div class="panel-head editor-head">
           <div>
-            <h2 id="editor-title">Config 編輯器</h2>
+            <h2 id="editor-title">Config {{ '內容' if sync_enabled else '編輯器' }}</h2>
             {% if selected_config %}
-              <p>正在編輯：{{ selected_config }}</p>
+              <p>{{ '正在檢視' if sync_enabled else '正在編輯' }}：{{ selected_config }}</p>
             {% else %}
-              <p>選擇或新增一個 config 後開始編輯。</p>
+              <p>{{ '同步後選擇一個 config 檢視。' if sync_enabled else '選擇或新增一個 config 後開始編輯。' }}</p>
             {% endif %}
           </div>
 
@@ -104,16 +130,16 @@
 
         {% if selected_config %}
           <form class="editor-form" method="post" action="{{ url_for('admin.save_config', name=selected_config) }}">
-            <textarea id="json_text" name="json_text" spellcheck="false" aria-label="Config JSON">{{ selected_json }}</textarea>
+            <textarea id="json_text" name="json_text" spellcheck="false" aria-label="Config JSON" {% if sync_enabled %}readonly{% endif %}>{{ selected_json }}</textarea>
             <div class="actions">
-              <button type="submit">驗證並儲存</button>
+              {% if not sync_enabled %}<button type="submit">驗證並儲存</button>{% endif %}
               <a class="button secondary" href="{{ url_for('admin.load_config', name=selected_config) }}">重新載入</a>
             </div>
           </form>
         {% else %}
           <div class="empty-state">
-            <h3>還沒有可編輯的 config</h3>
-            <p>從左側新增空白檔案，或上傳既有的 sing-box JSON。</p>
+            <h3>{{ '還沒有同步到 config' if sync_enabled else '還沒有可編輯的 config' }}</h3>
+            <p>{{ '確認 repo 設定後，按左側的「立即同步」。' if sync_enabled else '從左側新增空白檔案，或上傳既有的 sing-box JSON。' }}</p>
           </div>
         {% endif %}
       </section>

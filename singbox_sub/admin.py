@@ -1,6 +1,7 @@
 from flask import redirect, render_template, url_for
 
 from .configs import config_path, list_configs, load_config_text
+from .gitsync import load_state, repo_branch, sync_enabled, webhook_secret
 from .tokens import load_tokens
 
 
@@ -52,4 +53,8 @@ def render_admin(message=None, message_type="ok", selected_config=None, selected
         selected_json=selected_json or "",
         message=message,
         message_type=message_type,
+        sync_enabled=sync_enabled(),
+        sync_state=load_state() if sync_enabled() else {},
+        sync_branch=repo_branch(),
+        webhook_enabled=bool(webhook_secret()),
     )

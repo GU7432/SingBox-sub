@@ -9,6 +9,11 @@ services:
 
     environment:
       ADMIN_PASSWORD: "0.00.0"
+      # 選用：從 private git repo 同步 config（設定後後台的 config 變成唯讀）
+      # CONFIG_REPO_URL: "https://gitea.example.com/you/singbox-configs.git"
+      # CONFIG_REPO_BRANCH: "main"
+      # CONFIG_REPO_TOKEN: "Gitea 唯讀 token"
+      # CONFIG_REPO_WEBHOOK_SECRET: "隨機長字串"
 
     volumes:
       - ./data:/app/data

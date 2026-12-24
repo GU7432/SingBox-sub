@@ -1,8 +1,10 @@
 from flask import Flask
 from werkzeug.middleware.proxy_fix import ProxyFix
 
+from .gitsync import start_background_sync
 from .routes.admin import admin_bp
 from .routes.subscription import subscription_bp
+from .routes.webhook import webhook_bp
 
 
 def create_app():
@@ -11,5 +13,8 @@ def create_app():
 
     app.register_blueprint(admin_bp)
     app.register_blueprint(subscription_bp)
+    app.register_blueprint(webhook_bp)
+
+    start_background_sync()
 
     return app

@@ -18,6 +18,8 @@ It also includes a password-protected web GUI at `/admin` for:
 - `singbox_sub/admin.py` - admin GUI routes
 - `singbox_sub/subscription.py` - `/sub` and `/healthz` routes
 - `singbox_sub/storage.py` - token/config file loading, saving, and validation
+- `singbox_sub/gitsync.py` - one-way config sync from a git repo
+- `singbox_sub/routes/webhook.py` - Gitea push webhook
 - `singbox_sub/auth.py` - admin auth, client IP, and token helpers
 - `singbox_sub/templates/admin.html` - admin page markup
 - `singbox_sub/static/admin.css` - admin page styling
@@ -58,6 +60,42 @@ http://localhost:8000/admin
 If `ADMIN_PASSWORD` is not set, `/admin` returns a setup error and does not show
 the GUI.
 
+## Sync configs from Gitea
+
+Set `CONFIG_REPO_URL` to make a git repo the only source of configs. The config
+part of `/admin` becomes read-only; users are still managed there and are never
+written to git.
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `CONFIG_REPO_URL` | (off) | HTTPS clone URL, without credentials |
+| `CONFIG_REPO_BRANCH` | `main` | Branch to follow |
+| `CONFIG_REPO_TOKEN` | | Access token for a private repo |
+| `CONFIG_REPO_USERNAME` | `git` | Only needed if the server checks the username |
+| `CONFIG_REPO_SUBDIR` | repo root | Only sync this folder |
+| `CONFIG_REPO_WEBHOOK_SECRET` | (webhook off) | Shared secret for the webhook |
+| `CONFIG_REPO_SYNC_INTERVAL` | `600` | Polling fallback in seconds (minimum 60), `0` to turn off |
+
+1. In Gitea, create an access token with only the `read:repository` permission.
+2. Set the variables above and restart. The first sync runs at startup.
+3. In the config repo, add a Gitea webhook: URL `https://<your-host>/webhook/gitea`,
+   method `POST`, content type `application/json`, the same secret, push events.
+4. In `/admin`, bind users to the synced configs. Folders are part of the name,
+   for example `home/phone.json`.
+
+How a sync behaves:
+
+- Every `.json` file is synced, including subfolders. Names starting with `.`
+  (such as `.gitea/`) and symlinks are skipped.
+- If any file is not valid JSON, nothing is changed and `/admin` shows the error.
+  Only JSON syntax is checked, not whether sing-box accepts the config.
+- A config removed from the repo is deleted, unless a user is still bound to it.
+- Local configs that are not in the repo are kept and marked in `/admin`. A local
+  file replaced by a repo file of the same name is first copied to
+  `data/configs-backup/`.
+- Clients get the new config on their next pull, subject to `min_pull_interval`.
+- Run a single gunicorn worker (the default).
+
 ## Subscription URL
 
 Each user in `data/tokens.yaml` maps a username and token to a JSON config:
@@ -93,7 +131,7 @@ environment before opening `/admin`.
 
 ## Notes
 
-- Config filenames must end with `.json`.
+- Config filenames must end with `.json` and may contain folders (`home/phone.json`).
 - Uploaded and edited configs are validated as JSON before saving.
 - The GUI saves JSON with indentation.
 - Generated tokens are URL-safe random strings.
