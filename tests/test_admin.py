@@ -1,5 +1,7 @@
+import html
 import io
 import os
+import re
 import tempfile
 import threading
 import unittest
@@ -52,6 +54,20 @@ class AdminTest(unittest.TestCase):
         self.assertNotEqual(self.users()["u"]["token"], "t")
         self.assertEqual(self.client.get("/sub?u=u&t=t").status_code, 403)
         self.assertEqual(self.post("/admin/users/nobody/token")["type"], "error")
+
+    def test_custom_token(self):
+        self.assertEqual(self.post("/admin/users/u/token", token="我的+token&1")["type"], "ok")
+        page = self.client.get("/admin", auth=("admin", "pw")).get_data(as_text=True)
+        url = html.unescape(re.search(r'data-copy-text="([^"]+)"', page)[1])
+        self.assertEqual(self.client.get(url).status_code, 200)
+        self.assertEqual(self.client.get("/sub?u=u&t=t").status_code, 403)
+        for bad in ("a b", "a\tb", "x" * 257, "我的+token&1"):
+            self.assertEqual(self.post("/admin/users/u/token", token=bad)["type"], "error")
+        self.assertEqual(self.users()["u"]["token"], "我的+token&1")
+
+    def test_numeric_token(self):
+        self.post("/admin/users/u/token", token="00123")
+        self.assertEqual(self.client.get("/sub?u=u&t=00123").status_code, 200)
 
     def test_user_actions_keep_selected_config(self):
         result = self.post("/admin/users/u/config", config="home/b.json", view="home/b.json")

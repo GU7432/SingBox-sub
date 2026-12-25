@@ -154,6 +154,16 @@ def existing_config(name):
     return name
 
 
+def submitted_token():
+    """使用者自訂的 token；留空時隨機產生。"""
+    token = (request.form.get("token") or "").strip()
+    if not token:
+        return generate_token()
+    if len(token) > 256 or not token.isprintable() or " " in token:
+        raise ValueError("token 不可包含空白或控制字元，長度最多 256")
+    return token
+
+
 def require_user(tokens, name):
     if name not in tokens["users"]:
         raise ValueError("找不到指定使用者")
@@ -164,14 +174,14 @@ def require_user(tokens, name):
 @admin_auth_required
 def users():
     username = (request.form.get("username") or "").strip()
-    token = (request.form.get("token") or "").strip() or generate_token()
     try:
+        token = submitted_token()
         config = existing_config(request.form.get("config"))
         if not username_is_valid(username):
             raise ValueError("使用者名稱只能包含英數字、底線、連字號與句點，長度最多 64")
         with edit_tokens() as tokens:
             if username in tokens["users"]:
-                raise ValueError(f"使用者 {username} 已存在；要換 token 請用「重設訂閱網址」")
+                raise ValueError(f"使用者 {username} 已存在；要換 token 請按該使用者的鑰匙圖示")
             tokens["users"][username] = {"token": token, "config": config}
     except ValueError as exc:
         return back_redirect(str(exc), "error")
@@ -192,13 +202,17 @@ def edit_user_config(name):
 
 @admin_bp.route("/users/<name>/token", methods=["POST"])
 @admin_auth_required
-def reset_user_token(name):
+def edit_user_token(name):
     try:
+        token = submitted_token()
         with edit_tokens() as tokens:
-            require_user(tokens, name)["token"] = generate_token()
+            user = require_user(tokens, name)
+            if user.get("token") == token:
+                raise ValueError("token 沒有變更")
+            user["token"] = token
     except ValueError as exc:
         return back_redirect(str(exc), "error")
-    return back_redirect(f"已重設 {name} 的訂閱網址，舊網址已失效")
+    return back_redirect(f"已更新 {name} 的 token，舊的訂閱網址已失效")
 
 
 @admin_bp.route("/users/<name>/delete", methods=["POST"])

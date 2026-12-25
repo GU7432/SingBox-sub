@@ -117,10 +117,15 @@
               </form>
               <button class="soft copy-button" type="button" aria-label="複製 {{ username }} 的訂閱網址" data-copy-text="{{ subscription_urls[username] }}">{{ icon('copy') }}<span>複製訂閱網址</span></button>
               <div class="row-actions">
-              <form method="post" action="{{ url_for('admin.reset_user_token', name=username) }}" onsubmit='return confirm({{ ("重設 " ~ username ~ " 的訂閱網址？舊網址會立即失效。") | tojson }});'>
-                <input type="hidden" name="view" value="{{ selected_config or '' }}">
-                <button class="icon-button" type="submit" title="重設訂閱網址" aria-label="重設 {{ username }} 的訂閱網址">{{ icon('key') }}</button>
-              </form>
+              <button
+                class="icon-button token-button"
+                type="button"
+                title="修改 token"
+                aria-label="修改 {{ username }} 的 token"
+                data-action="{{ url_for('admin.edit_user_token', name=username) }}"
+                data-username="{{ username }}"
+                data-token="{{ info.token }}"
+              >{{ icon('key') }}</button>
               <form method="post" action="{{ url_for('admin.delete_user', name=username) }}" onsubmit='return confirm({{ ("確定要刪除使用者 " ~ username ~ " 嗎？") | tojson }});'>
                 <input type="hidden" name="view" value="{{ selected_config or '' }}">
                 <button class="icon-button danger" type="submit" title="刪除" aria-label="刪除使用者 {{ username }}">{{ icon('trash') }}</button>
@@ -252,6 +257,23 @@
         </div>
       </section>
     </main>
+
+    <dialog id="token-dialog" aria-labelledby="token-title">
+      <form method="post">
+        <input type="hidden" name="view" value="{{ selected_config or '' }}">
+        <h2 id="token-title"></h2>
+        <label for="edit_token">Token</label>
+        <div class="inline-fields">
+          <input id="edit_token" name="token" required maxlength="256" pattern="\S+" title="不可包含空白" autocomplete="off" spellcheck="false">
+          <button class="soft" type="button" data-random>隨機產生</button>
+        </div>
+        <p class="config-note">儲存後舊的訂閱網址會立即失效，客戶端要換成新網址。自訂 token 請用不易猜到的長字串。</p>
+        <div class="dialog-actions">
+          <button class="plain" type="button" data-cancel>取消</button>
+          <button type="submit">儲存</button>
+        </div>
+      </form>
+    </dialog>
   </div>
 
   <script>
@@ -387,6 +409,23 @@
       source.hidden = true;
       source.after(view);
     }
+
+    const tokenDialog = document.querySelector("#token-dialog");
+    const tokenInput = tokenDialog.querySelector("#edit_token");
+    document.querySelectorAll(".token-button").forEach((button) => {
+      button.addEventListener("click", () => {
+        tokenDialog.querySelector("form").action = button.dataset.action;
+        tokenDialog.querySelector("h2").textContent = `修改 ${button.dataset.username} 的 token`;
+        tokenInput.value = button.dataset.token;
+        tokenDialog.showModal();
+        tokenInput.select();
+      });
+    });
+    tokenDialog.querySelector("[data-cancel]").addEventListener("click", () => tokenDialog.close());
+    tokenDialog.querySelector("[data-random]").addEventListener("click", () => {
+      const bytes = crypto.getRandomValues(new Uint8Array(48));
+      tokenInput.value = btoa(String.fromCharCode(...bytes)).replaceAll("+", "-").replaceAll("/", "_");
+    });
 
     async function copyText(text) {
       try {
