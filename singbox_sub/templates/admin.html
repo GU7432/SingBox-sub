@@ -43,7 +43,7 @@
         {{ icon('file') }}
         <span class="config-name">{{ config.split('/')[-1] }}</span>
         {% if source == 'local' and config in (sync_state.retained or []) %}<span class="tag warn" title="repo 已刪除這個檔案，內容不會再更新">repo 已移除</span>{% endif %}
-        {% if used_by %}<span class="tag" title="{{ used_by | join('、') }} 使用中">{{ used_by[0] if used_by | length == 1 else used_by | length ~ ' 人' }}</span>{% endif %}
+        {% if used_by %}<span class="tag" title="{{ used_by | join('、') }} 使用中">{{ used_by[0] if used_by | length == 1 else used_by | length ~ ' 個' }}</span>{% endif %}
       </a>
       {% if source == 'local' %}
         <form {{ delete_attributes(config) }}>
@@ -71,7 +71,8 @@
     <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9.5 7 5 5-5 5"/></symbol>
     <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="11" rx="2.5"/><path d="M15.5 8.500V7A2.5 2.5 0 0 0 13 4.500H7A2.5 2.5 0 0 0 4.5 7v6A2.5 2.5 0 0 0 7 15.500h1.5"/></symbol>
     <symbol id="i-sync" viewBox="0 0 24 24"><path d="M19.5 11a7.6 7.6 0 0 0-13.7-3.500L4.5 9M4.5 4.500V9H9M4.5 13a7.6 7.6 0 0 0 13.7 3.500l1.3-1.500M19.5 19.500V15H15"/></symbol>
-    <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15.5" r="3.8"/><path d="m10.8 12.8 8.2-8.200M15.5 8.100l2.6 2.6"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24"><path d="m5 19 .8-3.800L15.700 5.300a1.900 1.900 0 0 1 2.700 0l.3.300a1.900 1.900 0 0 1 0 2.700L8.800 18.200zM14 7l3 3"/></symbol>
+    <symbol id="i-qr" viewBox="0 0 24 24"><rect x="4.500" y="4.500" width="5.500" height="5.500" rx="1"/><rect x="14" y="4.500" width="5.500" height="5.500" rx="1"/><rect x="4.500" y="14" width="5.500" height="5.500" rx="1"/><path d="M14 14h2.500v2.500M19.500 14v2.500M14 19.500h2.500M19.500 19.500v0"/></symbol>
     <symbol id="i-close" viewBox="0 0 24 24"><path d="m7 7 10 10M17 7 7 17"/></symbol>
     <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5.500v13M5.5 12h13"/></symbol>
   </svg>
@@ -95,72 +96,108 @@
 
       <section aria-labelledby="users-title">
         <div class="section-head">
-          <h2 id="users-title">使用者</h2>
+          <h2 id="users-title">訂閱</h2>
         </div>
 
         <div class="user-list">
-          {% for username, info in users.items() %}
-            <article class="user-row">
-              <span class="avatar tint-{{ loop.index0 % 4 }}" aria-hidden="true">{{ username[0] | upper }}</span>
-              <div class="user-name">
-                <h3>{{ username }}</h3>
-                {% if info.config in local_configs and info.config in (sync_state.retained or []) %}
-                  <p class="config-note warn">設定檔已從 repo 移除，不會再更新</p>
-                {% endif %}
-              </div>
-              <form class="bind-form" method="post" action="{{ url_for('admin.edit_user_config', name=username) }}">
-                <input type="hidden" name="view" value="{{ selected_config or '' }}">
-                <select name="config" aria-label="{{ username }} 使用的 config" autocomplete="off" required>
-                  {{ config_options(info.config) }}
-                </select>
-                <button type="submit">套用</button>
-              </form>
-              <button class="soft copy-button" type="button" aria-label="複製 {{ username }} 的訂閱網址" data-copy-text="{{ subscription_urls[username] }}">{{ icon('copy') }}<span>複製訂閱網址</span></button>
-              <div class="row-actions">
-              <button
-                class="icon-button token-button"
-                type="button"
-                title="修改 token"
-                aria-label="修改 {{ username }} 的 token"
-                data-action="{{ url_for('admin.edit_user_token', name=username) }}"
-                data-username="{{ username }}"
-                data-token="{{ info.token }}"
-              >{{ icon('key') }}</button>
-              <form method="post" action="{{ url_for('admin.delete_user', name=username) }}" onsubmit='return confirm({{ ("確定要刪除使用者 " ~ username ~ " 嗎？") | tojson }});'>
-                <input type="hidden" name="view" value="{{ selected_config or '' }}">
-                <button class="icon-button danger" type="submit" title="刪除" aria-label="刪除使用者 {{ username }}">{{ icon('trash') }}</button>
-              </form>
-              </div>
-            </article>
+          {% for owner, members in user_groups.items() %}
+            <section class="user-group">
+              {% if owner or user_groups | length > 1 %}
+                <header class="group-head">
+                  <span class="avatar {{ 'tint-' ~ loop.index0 % 4 if owner else '' }}" aria-hidden="true">{{ owner[0] | upper if owner else '–' }}</span>
+                  <h3>{{ owner or '未分類' }} <span class="count">{{ members | length }}</span></h3>
+                </header>
+              {% endif %}
+              {% for username, info in members.items() %}
+                {% set pull = pulls.get(username) %}
+                <article class="user-row">
+                  <div class="user-name">
+                    <h4>{{ username }}</h4>
+                    {% if pull %}
+                      <p class="config-note pull-status {{ 'current' if pull.current else 'outdated' }}">
+                        <span>{{ '最新版' if pull.current else '還沒拉到新版' }}</span>
+                        · <time data-utc="{{ pull.at }}">{{ pull.at }}</time> · {{ pull.ip }}
+                      </p>
+                    {% else %}
+                      <p class="config-note">尚未拉取</p>
+                    {% endif %}
+                    {% if info.config in local_configs and info.config in (sync_state.retained or []) %}
+                      <p class="config-note warn">設定檔已從 repo 移除，不會再更新</p>
+                    {% endif %}
+                  </div>
+                  <form class="bind-form" method="post" action="{{ url_for('admin.edit_user_config', name=username) }}">
+                    <input type="hidden" name="view" value="{{ selected_config or '' }}">
+                    <select name="config" aria-label="{{ username }} 使用的 config" autocomplete="off" required>
+                      {{ config_options(info.config) }}
+                    </select>
+                    <button type="submit">套用</button>
+                  </form>
+                  <button class="soft copy-button" type="button" aria-label="複製 {{ username }} 的訂閱網址" data-copy-text="{{ subscription_urls[username] }}">{{ icon('copy') }}<span>複製訂閱網址</span></button>
+                  <div class="row-actions">
+                    <button
+                      class="icon-button qr-button"
+                      type="button"
+                      title="QR Code"
+                      aria-label="顯示 {{ username }} 的 QR Code"
+                      data-username="{{ username }}"
+                      data-image="{{ url_for('admin.user_qr', name=username) }}"
+                      data-import="{{ import_urls[username] }}"
+                    >{{ icon('qr') }}</button>
+                    <button
+                      class="icon-button edit-button"
+                      type="button"
+                      title="編輯"
+                      aria-label="編輯 {{ username }}"
+                      data-action="{{ url_for('admin.edit_user', name=username) }}"
+                      data-username="{{ username }}"
+                      data-owner="{{ owner }}"
+                      data-token="{{ info.token }}"
+                    >{{ icon('edit') }}</button>
+                    <form method="post" action="{{ url_for('admin.delete_user', name=username) }}" onsubmit='return confirm({{ ("確定要刪除訂閱 " ~ username ~ " 嗎？") | tojson }});'>
+                      <input type="hidden" name="view" value="{{ selected_config or '' }}">
+                      <button class="icon-button danger" type="submit" title="刪除" aria-label="刪除訂閱 {{ username }}">{{ icon('trash') }}</button>
+                    </form>
+                  </div>
+                </article>
+              {% endfor %}
+            </section>
           {% else %}
-            <p class="empty">還沒有使用者，新增一位就能取得訂閱網址。</p>
+            <p class="empty">還沒有訂閱，新增一個就能取得訂閱網址。</p>
           {% endfor %}
 
-          <details class="add-user" {% if not users %}open{% endif %}>
-            <summary>{{ icon('plus') }}新增使用者</summary>
-            {% if configs %}
-            <form class="user-form" method="post" action="{{ url_for('admin.users') }}">
-              <input type="hidden" name="view" value="{{ selected_config or '' }}">
-              <div>
-                <label for="username">使用者名稱</label>
-                <input id="username" name="username" required pattern="[A-Za-z0-9_.\-]{1,64}" placeholder="gfw">
-              </div>
-              <div>
-                <label for="config">Config</label>
-                <select id="config" name="config" required>
-                  {{ config_options(selected_config) }}
-                </select>
-              </div>
-              <div>
-                <label for="token">Token（選填）</label>
-                <input id="token" name="token" placeholder="留空會自動產生">
-              </div>
-              <button type="submit">新增使用者</button>
-            </form>
-            {% else %}
-              <p class="empty">{{ '先同步設定檔，才能新增使用者。' if sync_enabled else '先新增一個設定檔，才能新增使用者。' }}</p>
-            {% endif %}
-          </details>
+          <datalist id="owners">
+            {% for owner in user_groups if owner %}<option value="{{ owner }}"></option>{% endfor %}
+          </datalist>
+
+            <details class="add-user" {% if not users %}open{% endif %}>
+              <summary>{{ icon('plus') }}新增訂閱</summary>
+              {% if configs %}
+              <form class="user-form" method="post" action="{{ url_for('admin.users') }}">
+                <input type="hidden" name="view" value="{{ selected_config or '' }}">
+                <div>
+                  <label for="owner">使用者（選填）</label>
+                  <input id="owner" name="owner" list="owners" maxlength="64" autocomplete="off" placeholder="媽媽">
+                </div>
+                <div>
+                  <label for="username">訂閱名稱</label>
+                  <input id="username" name="username" required pattern="[A-Za-z0-9_.\-]{1,64}" title="英數字、底線、連字號與句點" autocomplete="off" placeholder="mom-phone">
+                </div>
+                <div>
+                  <label for="config">Config</label>
+                  <select id="config" name="config" required>
+                    {{ config_options(selected_config) }}
+                  </select>
+                </div>
+                <div>
+                  <label for="token">Token（選填）</label>
+                  <input id="token" name="token" placeholder="留空會自動產生">
+                </div>
+                <button type="submit">新增訂閱</button>
+              </form>
+              {% else %}
+                <p class="empty">{{ '先同步設定檔，才能新增訂閱。' if sync_enabled else '先新增一個設定檔，才能新增訂閱。' }}</p>
+              {% endif %}
+            </details>
         </div>
       </section>
 
@@ -258,21 +295,36 @@
       </section>
     </main>
 
-    <dialog id="token-dialog" aria-labelledby="token-title">
+    <dialog id="edit-dialog" aria-labelledby="edit-title">
       <form method="post">
         <input type="hidden" name="view" value="{{ selected_config or '' }}">
-        <h2 id="token-title"></h2>
+        <h2 id="edit-title"></h2>
+        <div class="dialog-field">
+          <label for="edit_owner">使用者（選填）</label>
+          <input id="edit_owner" name="owner" list="owners" maxlength="64" autocomplete="off" placeholder="未分類">
+        </div>
         <label for="edit_token">Token</label>
         <div class="inline-fields">
           <input id="edit_token" name="token" required maxlength="256" pattern="\S+" title="不可包含空白" autocomplete="off" spellcheck="false">
           <button class="soft" type="button" data-random>隨機產生</button>
         </div>
-        <p class="config-note">儲存後舊的訂閱網址會立即失效，客戶端要換成新網址。自訂 token 請用不易猜到的長字串。</p>
+        <p class="config-note">改 token 後，舊的訂閱網址會立即失效，客戶端要換成新網址。自訂 token 請用不易猜到的長字串。</p>
         <div class="dialog-actions">
-          <button class="plain" type="button" data-cancel>取消</button>
+          <button class="plain" type="button" data-close>取消</button>
           <button type="submit">儲存</button>
         </div>
       </form>
+    </dialog>
+
+    <dialog id="qr-dialog" aria-labelledby="qr-title">
+      <h2 id="qr-title"></h2>
+      <img alt="匯入 sing-box 的 QR Code">
+      {% if local_address %}<p class="config-note warn">你是用本機網址開啟後台，其他裝置連不到這個網址。請改用正式網域開啟後台再掃描。</p>{% endif %}
+      <p class="config-note">用手機掃描，就能在 sing-box 加入這個訂閱。QR Code 內含 token，不要外流。</p>
+      <div class="dialog-actions">
+        <button class="plain" type="button" data-close>關閉</button>
+        <a class="button">在這台裝置匯入</a>
+      </div>
     </dialog>
   </div>
 
@@ -410,21 +462,33 @@
       source.after(view);
     }
 
-    const tokenDialog = document.querySelector("#token-dialog");
-    const tokenInput = tokenDialog.querySelector("#edit_token");
-    document.querySelectorAll(".token-button").forEach((button) => {
+    const editDialog = document.querySelector("#edit-dialog");
+    const tokenInput = editDialog.querySelector("#edit_token");
+    document.querySelectorAll(".edit-button").forEach((button) => {
       button.addEventListener("click", () => {
-        tokenDialog.querySelector("form").action = button.dataset.action;
-        tokenDialog.querySelector("h2").textContent = `修改 ${button.dataset.username} 的 token`;
+        editDialog.querySelector("form").action = button.dataset.action;
+        editDialog.querySelector("h2").textContent = `編輯 ${button.dataset.username}`;
+        editDialog.querySelector("#edit_owner").value = button.dataset.owner;
         tokenInput.value = button.dataset.token;
-        tokenDialog.showModal();
-        tokenInput.select();
+        editDialog.showModal();
       });
     });
-    tokenDialog.querySelector("[data-cancel]").addEventListener("click", () => tokenDialog.close());
-    tokenDialog.querySelector("[data-random]").addEventListener("click", () => {
+    editDialog.querySelector("[data-random]").addEventListener("click", () => {
       const bytes = crypto.getRandomValues(new Uint8Array(48));
       tokenInput.value = btoa(String.fromCharCode(...bytes)).replaceAll("+", "-").replaceAll("/", "_");
+    });
+
+    const qrDialog = document.querySelector("#qr-dialog");
+    document.querySelectorAll(".qr-button").forEach((button) => {
+      button.addEventListener("click", () => {
+        qrDialog.querySelector("h2").textContent = button.dataset.username;
+        qrDialog.querySelector("img").src = button.dataset.image;
+        qrDialog.querySelector("a").href = button.dataset.import;
+        qrDialog.showModal();
+      });
+    });
+    document.querySelectorAll("dialog [data-close]").forEach((button) => {
+      button.addEventListener("click", () => button.closest("dialog").close());
     });
 
     async function copyText(text) {

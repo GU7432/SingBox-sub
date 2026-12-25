@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 
@@ -64,6 +65,10 @@ def list_configs():
 
 def load_config_text(name):
     return config_path(name).read_text(encoding="utf-8")
+
+
+def content_version(raw):
+    return hashlib.sha256(raw.encode()).hexdigest()[:16]
 
 
 def save_config_text(name, raw):

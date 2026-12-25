@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from singbox_sub import configs, create_app, tokens
+from singbox_sub import configs, create_app, pulls, tokens
 
 
 class SecurityTest(unittest.TestCase):
@@ -15,6 +15,7 @@ class SecurityTest(unittest.TestCase):
         for patcher in (
             mock.patch.object(configs, "CONFIG_DIR", root / "configs"),
             mock.patch.object(tokens, "TOKENS_PATH", root / "tokens.yaml"),
+            mock.patch.object(pulls, "PULLS_PATH", root / "pulls.json"),
             mock.patch.dict(os.environ, {"ADMIN_PASSWORD": "密碼"}),
         ):
             patcher.start()
@@ -50,7 +51,6 @@ class SecurityTest(unittest.TestCase):
         tokens.save_tokens({
             "users": {"u": {"token": "t", "config": "a.json"}},
             "ip_whitelist": ["203.0.113.5"],
-            "min_pull_interval": 0,
         })
         with mock.patch.dict(os.environ, {"TRUSTED_PROXY_COUNT": proxies} if proxies else {}):
             client = create_app().test_client()

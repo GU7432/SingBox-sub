@@ -28,7 +28,7 @@ DEFAULT_INTERVAL = 600
 # 低於 gunicorn 預設的 30 秒 worker timeout，讓後台的手動同步能回報錯誤。
 SYNC_TIMEOUT = 25
 
-# 與訂閱限流相同，假設只有單一 process（gunicorn 預設 1 個 worker）。
+# 假設只有單一 process（gunicorn 預設 1 個 worker）。
 _sync_lock = threading.Lock()
 
 

@@ -26,14 +26,13 @@ def load_tokens():
         try:
             signature = _signature(TOKENS_PATH)
         except FileNotFoundError:
-            return {"users": {}, "ip_whitelist": [], "min_pull_interval": 1800}
+            return {"users": {}, "ip_whitelist": []}
 
         if _cache[0] != signature:
             with TOKENS_PATH.open("r", encoding="utf-8") as file:
                 data = yaml.load(file, Loader=_Loader) or {}
             data.setdefault("users", {})
             data.setdefault("ip_whitelist", [])
-            data.setdefault("min_pull_interval", 1800)
             _cache = (signature, data)
         # 回傳副本，避免呼叫端改到快取。
         return copy.deepcopy(_cache[1])

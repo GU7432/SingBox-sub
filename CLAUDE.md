@@ -42,6 +42,7 @@ singbox_sub/
   auth.py                        — Admin Basic-Auth, IP helpers, token generation, username validation
   storage.py                     — Low-level atomic file write utility
   tokens.py                      — User/token data: load_tokens, save_tokens (reads/writes data/tokens.yaml)
+  pulls.py                       — Last-pull records (data/pulls.json)
   configs.py                     — Config file operations: path validation, CRUD, JSON parse/format
   gitsync.py                     — One-way config sync from a git repo (Gitea): fetch, validate, publish
   admin.py                       — Admin GUI rendering helpers: render_admin(), admin_redirect()
@@ -54,6 +55,7 @@ singbox_sub/
   static/admin.css               — Admin page styling
 data/                            — Runtime data (not committed; Docker volume)
   tokens.yaml                    — Users, tokens, config bindings, IP whitelist
+  pulls.json                     — Last pull per subscription: time, IP, content version
   configs/                       — sing-box JSON config files (may be nested)
   config-sync.json               — Last git sync state (commit, managed files, error)
   configs-backup/                — Local files replaced by the first git sync
@@ -65,11 +67,13 @@ data/                            — Runtime data (not committed; Docker volume)
 - **Blueprints** — `admin_bp` (prefix `/admin`), `webhook_bp` (`/webhook/gitea`) and `subscription_bp` (root `/sub` and `/healthz`).
 - **ProxyFix middleware** — trusts `TRUSTED_PROXY_COUNT` hops of `X-Forwarded-For` (default 1, `0` disables it). Use `request.remote_addr` via `client_ip()`; never parse the header directly, clients can forge it.
 - **CSRF** — `reject_cross_site_post()` runs before every admin request and checks `Sec-Fetch-Site`, then `Origin`.
-- **Concurrency** — one gunicorn worker with threads (throttle and sync lock are in memory). Change `tokens.yaml` only through `edit_tokens()`, which holds a lock; `load_tokens()` returns a copy of a cache keyed on file stat.
+- **Concurrency** — one gunicorn worker with threads (the sync lock, `tokens.yaml` lock and last-pull lock are in memory). Change `tokens.yaml` only through `edit_tokens()`, which holds a lock; `load_tokens()` returns a copy of a cache keyed on file stat.
 - **Atomic file writes** — `storage.atomic_write_text()` writes via temp file + `os.replace` to avoid partial writes.
 - **Config name validation** — `sanitize_config_name()` enforces `.json` extension, no path traversal, no dot-prefixed segments; `/` denotes subfolders (`home/phone.json`).
 - **Git sync** — enabled by `CONFIG_REPO_URL`; repo files (`repo_files()`) are read-only in the GUI, everything else in `data/configs/` is a local file the GUI fully manages. All JSON must parse before anything is written. Triggered by signed webhook, polling, startup and the GUI button. Assumes a single process.
-- **In-memory pull throttle** — `subscription._last_pull` dict tracks per-user pull intervals from `tokens.yaml` `min_pull_interval` (default 1800s).
+- **No pull limit** — `/sub` is deliberately not throttled; rate limiting belongs in front of the app (Cloudflare). A `min_pull_interval` left in an old `tokens.yaml` is ignored.
+- **Subscriptions and people** — each key under `users` in `tokens.yaml` is one subscription (the GUI calls it 訂閱); the optional `owner` field is the person, used only for grouping in the GUI.
+- **QR import** — `admin.import_url()` builds `sing-box://import-remote-profile?url=…#name`; `/admin/users/<name>/qr` renders it with segno (contains the token, never cached).
 - **ETag-based caching** — subscription responses use SHA-256 of the raw file as ETag; clients can send `If-None-Match` for 304 responses.
 - **Admin auth** — HTTP Basic Auth, username always `admin`, password from `ADMIN_PASSWORD` env var. Uses `secrets.compare_digest` for timing-safe comparison.
 - **Token generation** — `secrets.token_urlsafe(64)` for user tokens.
@@ -83,5 +87,5 @@ data/                            — Runtime data (not committed; Docker volume)
 ### Dependencies
 
 - Python 3.15 (hard-pinned in `pyproject.toml` and `.python-version`)
-- Flask 3.1, gunicorn, PyYAML, python-dotenv
+- Flask 3.1, gunicorn, PyYAML, python-dotenv, segno (QR codes)
 - Dependency management: `uv` (astral-sh), with `uv.lock` for reproducible builds
