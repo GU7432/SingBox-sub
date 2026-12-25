@@ -1,7 +1,10 @@
-name: Check pull request
+name: Check
 
+# 每次 push（任何分支）與 PR 都會測試；PR 測的是合併後的結果。
 # 只驗證能否建置與執行，不發布 image；發布由 docker.yml 在推送 v* tag 時處理
 on:
+  push:
+    branches: ['**']
   pull_request:
 
 permissions:

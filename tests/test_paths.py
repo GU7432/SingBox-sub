@@ -1,0 +1,100 @@
+"""經由真正的 gunicorn 測試網址路徑：前方代理與程式對路徑的解讀不可不同。"""
+import http.client
+import os
+import socket
+import subprocess
+import sys
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from singbox_sub import create_app
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+@unittest.skipIf(sys.platform == "win32", "gunicorn 不支援 Windows")
+class GunicornPathTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            cls.port = probe.getsockname()[1]
+        cls.server = subprocess.Popen(
+            [sys.executable, "-m", "gunicorn", "--bind", f"127.0.0.1:{cls.port}", "--threads", "8", "main:app"],
+            cwd=ROOT,
+            env={**os.environ, "ADMIN_PASSWORD": "pw", "CONFIG_REPO_URL": ""},
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        cls.addClassCleanup(cls.stop)
+        deadline = time.monotonic() + 15
+        while True:
+            try:
+                if cls.status("/healthz") == 200:
+                    return
+            except OSError:
+                pass
+            if cls.server.poll() is not None or time.monotonic() > deadline:
+                raise RuntimeError("gunicorn 無法啟動")
+            time.sleep(0.05)
+
+    @classmethod
+    def stop(cls):
+        cls.server.terminate()
+        cls.server.wait(10)
+
+    @classmethod
+    def status(cls, path):
+        connection = http.client.HTTPConnection("127.0.0.1", cls.port, timeout=5)
+        try:
+            connection.request("GET", path)
+            return connection.getresponse().status
+        finally:
+            connection.close()
+
+    def test_normal_paths(self):
+        for path, expected in (
+            ("/healthz", 200),
+            ("/static/admin.css", 200),
+            ("/admin", 401),
+            ("/admin/users/x/qr", 401),
+            ("/admin/configs/home/phone.json", 401),
+            # 查詢參數裡的 %2F 是正常的，例如 config 名稱或 token。
+            ("/admin?config=home%2Fphone.json", 401),
+            ("/sub?u=nobody&t=a%2Fb", 403),
+        ):
+            self.assertEqual(self.status(path), expected, path)
+
+    def test_encoded_slash_is_rejected(self):
+        # 前兩個曾在正式環境繞過 Cloudflare Access。
+        paths = {"/admin%2Fusers%2Fx%2Fqr", "/%2fadmin", "/healthz%2F", "/%2Fsub?u=a&t=b"}
+        separators = ("/", "//", "%2f", "%2F", "/%2f", "%2f/", "%2F%2f", "/./", "/%2e/")
+        for first in separators:
+            for second in separators:
+                paths.add(f"/{first}admin{second}users/x/qr")
+                paths.add(f"/admin{first}users{second}x/qr")
+        encoded = {path for path in paths if "%2f" in path.lower()}
+        self.assertGreater(len(encoded), 100)
+        for path in sorted(encoded):
+            self.assertEqual(self.status(path), 404, path)
+
+    def test_only_admin_paths_reach_admin(self):
+        for path in (
+            "/x/../admin", "/x/%2e%2e/admin", "/static/../admin", "/ADMIN", "/admin;x", "/admin%3Fx",
+            "/admin%5cusers%5cx%5cqr", "/admin%252fusers%252fx%252fqr", "/;/admin", "/admin%00", "/foo/admin",
+        ):
+            self.assertEqual(self.status(path), 404, path)
+
+
+class DevServerPathTest(unittest.TestCase):
+    def test_encoded_slash_is_rejected(self):
+        with mock.patch.dict(os.environ, {"ADMIN_PASSWORD": "pw", "CONFIG_REPO_URL": ""}):
+            client = create_app().test_client()
+        for path in ("/admin%2Fusers%2Fx%2Fqr", "/%2fadmin"):
+            self.assertEqual(client.get(path).status_code, 404, path)
+
+
+if __name__ == "__main__":
+    unittest.main()
