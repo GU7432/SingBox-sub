@@ -1,7 +1,6 @@
 import os
 
 import ujson as json
-from werkzeug.utils import secure_filename
 
 from .settings import CONFIG_DIR
 from .storage import atomic_write_text
@@ -19,15 +18,16 @@ def format_json(data):
 
 
 def sanitize_config_name(name):
-    raw_name = (name or "").strip()
-    if not raw_name:
+    """驗證 config 名稱；可用 / 表示子資料夾，例如 home/phone.json。"""
+    safe_name = (name or "").strip()
+    if not safe_name:
         raise ValueError("缺少 config 檔名")
-    if raw_name != os.path.basename(raw_name) or "/" in raw_name or "\\" in raw_name:
-        raise ValueError("config 檔名不可包含路徑")
-
-    safe_name = secure_filename(raw_name)
-    if not safe_name or safe_name != raw_name:
-        raise ValueError("config 檔名只能包含安全字元")
+    if "\\" in safe_name or not safe_name.isprintable():
+        raise ValueError("config 檔名包含不允許的字元")
+    for part in safe_name.split("/"):
+        # 開頭是 . 的名稱一律拒絕，同時擋掉 .. 路徑穿越與隱藏檔。
+        if not part or part.startswith(".") or part != part.strip():
+            raise ValueError("config 路徑不合法")
     if not safe_name.lower().endswith(".json"):
         raise ValueError("config 檔名必須以 .json 結尾")
     return safe_name
@@ -45,13 +45,13 @@ def config_path(name):
 def list_configs():
     CONFIG_DIR.mkdir(parents=True, exist_ok=True)
     names = []
-    for path in CONFIG_DIR.iterdir():
+    for path in CONFIG_DIR.rglob("*"):
         try:
-            safe_name = sanitize_config_name(path.name)
+            name = path.relative_to(CONFIG_DIR).as_posix()
+            if sanitize_config_name(name) == name and config_path(name).is_file():
+                names.append(name)
         except ValueError:
             continue
-        if safe_name == path.name and config_path(safe_name).is_file():
-            names.append(path.name)
     return sorted(names)
 
 
@@ -85,3 +85,16 @@ def delete_config(name):
     if not path.exists():
         raise ValueError("找不到指定 config")
     path.unlink()
+    prune_empty_dirs(path)
+
+
+def prune_empty_dirs(path):
+    """刪除檔案後，移除 CONFIG_DIR 底下變空的上層資料夾。"""
+    base = CONFIG_DIR.resolve()
+    for parent in path.parents:
+        if parent == base or base not in parent.parents:
+            return
+        try:
+            parent.rmdir()
+        except OSError:
+            return

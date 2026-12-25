@@ -11,9 +11,12 @@ from ..configs import (
 from ..configs import (
     delete_config as configs_delete,
 )
+from ..gitsync import SyncError, load_state, run_sync, sync_enabled
 from ..tokens import load_tokens, save_tokens
 
 admin_bp = Blueprint("admin", __name__, url_prefix="/admin")
+
+READ_ONLY_MESSAGE = "config 由 git repo 管理，請到 repo 修改後 push。"
 
 
 @admin_bp.route("")
@@ -33,6 +36,9 @@ def index():
 @admin_bp.route("/configs/upload", methods=["POST"])
 @admin_auth_required
 def upload_config():
+    if sync_enabled():
+        return admin_redirect(READ_ONLY_MESSAGE, "error")
+
     uploaded = request.files.get("file")
     if not uploaded or not uploaded.filename:
         return admin_redirect("請選擇要上傳的 JSON 檔案。", "error")
@@ -50,6 +56,9 @@ def upload_config():
 @admin_bp.route("/configs/new", methods=["POST"])
 @admin_auth_required
 def new_config():
+    if sync_enabled():
+        return admin_redirect(READ_ONLY_MESSAGE, "error")
+
     try:
         name = request.form.get("name", "")
         create_config(name)
@@ -76,6 +85,8 @@ def load_config(name):
 def delete_config(name):
     try:
         name = sanitize_config_name(name)
+        if sync_enabled() and name in load_state().get("files", []):
+            return admin_redirect(READ_ONLY_MESSAGE, "error", name)
 
         users = load_tokens().get("users", {}) or {}
         used_by = [
@@ -97,6 +108,9 @@ def delete_config(name):
 @admin_bp.route("/configs/<path:name>", methods=["POST"])
 @admin_auth_required
 def save_config(name):
+    if sync_enabled():
+        return admin_redirect(READ_ONLY_MESSAGE, "error")
+
     raw = request.form.get("json_text", "")
     try:
         name = sanitize_config_name(name)
@@ -105,6 +119,18 @@ def save_config(name):
         return render_admin(str(exc), "error", selected_config=name, selected_json=raw), 400
 
     return admin_redirect(f"已儲存 config：{name}", selected_config=name)
+
+
+@admin_bp.route("/sync", methods=["POST"])
+@admin_auth_required
+def sync_configs():
+    if not sync_enabled():
+        return admin_redirect("尚未設定 CONFIG_REPO_URL。", "error")
+    try:
+        state = run_sync(force=True, wait=False)
+    except SyncError as exc:
+        return admin_redirect(f"同步失敗：{exc}", "error")
+    return admin_redirect(f"已同步至 commit {state['commit'][:8]}，共 {len(state['files'])} 個 config")
 
 
 @admin_bp.route("/users", methods=["POST"])
