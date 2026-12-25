@@ -1,6 +1,5 @@
+import json
 import os
-
-import ujson as json
 
 from .settings import CONFIG_DIR
 from .storage import atomic_write_text
@@ -45,22 +44,26 @@ def config_path(name):
 def list_configs():
     CONFIG_DIR.mkdir(parents=True, exist_ok=True)
     names = []
-    for path in CONFIG_DIR.rglob("*"):
-        try:
-            name = path.relative_to(CONFIG_DIR).as_posix()
-            if sanitize_config_name(name) == name and config_path(name).is_file():
-                names.append(name)
-        except ValueError:
-            continue
+    for directory, folders, files in os.walk(CONFIG_DIR):
+        folders[:] = [folder for folder in folders if not folder.startswith(".")]
+        prefix = os.path.relpath(directory, CONFIG_DIR).replace(os.sep, "/")
+        prefix = "" if prefix == "." else f"{prefix}/"
+        for file in files:
+            name = prefix + file
+            try:
+                if sanitize_config_name(name) != name:
+                    continue
+                # 只有 symlink 可能指到 CONFIG_DIR 之外，需要解析實際路徑。
+                if os.path.islink(os.path.join(directory, file)) and not config_path(name).is_file():
+                    continue
+            except ValueError:
+                continue
+            names.append(name)
     return sorted(names)
 
 
 def load_config_text(name):
     return config_path(name).read_text(encoding="utf-8")
-
-
-def load_config_json(name):
-    return json.loads(load_config_text(name))
 
 
 def save_config_text(name, raw):

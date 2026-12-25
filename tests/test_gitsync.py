@@ -1,5 +1,6 @@
 import hashlib
 import hmac
+import io
 import os
 import subprocess
 import tempfile
@@ -68,6 +69,7 @@ class GitSyncTest(unittest.TestCase):
         self.assertEqual(configs.list_configs(), ["home/phone.json", "公司/筆電 1.json"])
         self.bind("公司/筆電 1.json")
         self.assertEqual(self.client.get("/sub?u=u&t=t").get_data(as_text=True), "{}")
+        self.assertNotIn("設定檔已從 repo 移除", self.client.get("/admin", auth=("admin", "pw")).get_data(as_text=True))
         page = self.client.get("/admin?config=home/phone.json", auth=("admin", "pw"))
         self.assertEqual(page.status_code, 200)
         self.assertIn("readonly", page.get_data(as_text=True))
@@ -84,17 +86,23 @@ class GitSyncTest(unittest.TestCase):
         self.assertEqual(configs.load_config_text("home/phone.json"), '{"a": 2}')
         self.assertIsNone(gitsync.load_state()["error"])
 
-    def test_removed_config_kept_only_while_bound(self):
+    def test_removed_config_becomes_local_while_bound(self):
         gitsync.run_sync()
         self.bind("home/phone.json")
         self.commit({"home/phone.json": None, "公司/筆電 1.json": None, "new.json": "{}"})
         state = gitsync.run_sync()
         self.assertEqual(state["retained"], ["home/phone.json"])
+        self.assertIn("設定檔已從 repo 移除", self.client.get("/admin", auth=("admin", "pw")).get_data(as_text=True))
         self.assertEqual(configs.list_configs(), ["home/phone.json", "new.json"])
         self.assertFalse((self.configs / "公司").exists())
+        # 轉為本地檔案後不會自動刪除，改綁後可自行刪除。
+        self.post("/admin/configs/home/phone.json/delete")
+        self.assertIn("home/phone.json", configs.list_configs())
         self.bind("new.json")
-        gitsync.run_sync(force=True)
+        self.assertEqual(gitsync.run_sync(force=True)["retained"], ["home/phone.json"])
+        self.post("/admin/configs/home/phone.json/delete")
         self.assertEqual(configs.list_configs(), ["new.json"])
+        self.assertEqual(gitsync.run_sync(force=True)["retained"], [])
 
     def test_local_files_kept_and_backed_up(self):
         configs.save_config_text("local.json", "{}")
@@ -102,6 +110,7 @@ class GitSyncTest(unittest.TestCase):
         gitsync.run_sync()
         self.assertIn("local.json", configs.list_configs())
         self.assertEqual((self.backup / "home/phone.json").read_text(), '{"local": true}')
+        self.assertIn("home/phone.json", gitsync.load_state()["warnings"][0])
 
     def test_skips_hidden_and_symlink(self):
         (self.repo / "link.json").symlink_to("/etc/passwd")
@@ -114,13 +123,27 @@ class GitSyncTest(unittest.TestCase):
         self.settings = gitsync.RepoSettings(url=self.repo.as_uri(), subdir="home")
         self.assertEqual(gitsync.run_sync()["files"], ["phone.json"])
 
-    def test_admin_is_read_only(self):
+    def test_repo_files_are_read_only(self):
         gitsync.run_sync()
-        self.post("/admin/configs/new", data={"name": "x.json"})
         self.post("/admin/configs/home/phone.json", data={"json_text": "{}"})
         self.post("/admin/configs/home/phone.json/delete")
+        upload = {"file": (io.BytesIO(b"{}"), "公司/筆電 1.json"), "overwrite": "1"}
+        self.post("/admin/configs/upload", data=upload)
         self.assertEqual(configs.list_configs(), ["home/phone.json", "公司/筆電 1.json"])
         self.assertEqual(configs.load_config_text("home/phone.json"), '{"a": 1}')
+
+    def test_local_files_are_editable_next_to_repo(self):
+        gitsync.run_sync()
+        self.post("/admin/configs/new", data={"name": "home/local.json"})
+        self.post("/admin/configs/home/local.json", data={"json_text": '{"x": 1}'})
+        gitsync.run_sync(force=True)
+        self.assertEqual(configs.load_config_text("home/local.json"), '{"x": 1}')
+        page = self.client.get("/admin?config=home/local.json", auth=("admin", "pw")).get_data(as_text=True)
+        self.assertIn('data-path="local:home/" open>', page)
+        self.assertIn('data-path="repo:home/" >', page)
+        self.assertNotIn("readonly", page.split("<script>")[0])
+        self.post("/admin/configs/home/local.json/delete")
+        self.assertNotIn("home/local.json", configs.list_configs())
 
     def test_webhook(self):
         def send(body, secret="s3cret"):
@@ -138,9 +161,9 @@ class GitSyncTest(unittest.TestCase):
     def test_admin_folder_browser(self):
         gitsync.run_sync()
         page = self.client.get("/admin?config=home/phone.json", auth=("admin", "pw")).get_data(as_text=True)
-        self.assertIn('<optgroup label="公司/">', page)
-        self.assertEqual(page.count('<details class="config-folder" open>'), 1)
-        self.assertEqual(page.count('<details class="config-folder" >'), 1)
+        self.assertIn('<optgroup label="Git repo / 公司">', page)
+        self.assertIn('data-path="repo:home/" open>', page)
+        self.assertIn('data-path="repo:公司/" >', page)
 
     def test_config_names(self):
         for name in ("../a.json", "a/../b.json", "/a.json", "a//b.json", ".git/a.json", "a\\b.json", "a.txt"):

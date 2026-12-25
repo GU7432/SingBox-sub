@@ -1,0 +1,33 @@
+name: Check pull request
+
+# 只驗證能否建置與執行，不發布 image；發布由 docker.yml 在推送 v* tag 時處理
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build image
+        run: docker build -t singbox-sub:check .
+
+      - name: Run tests inside the image
+        run: docker run --rm singbox-sub:check python -m unittest discover -s tests
+
+      - name: Start the container
+        run: |
+          docker run -d --name app -p 8000:8000 -e ADMIN_PASSWORD=check singbox-sub:check
+          curl --fail --silent --show-error --retry 15 --retry-delay 1 --retry-all-errors http://localhost:8000/healthz
+          curl --fail --silent --show-error --output /dev/null --user admin:check http://localhost:8000/admin
+
+      - name: Show container logs
+        if: failure()
+        run: docker logs app || true
