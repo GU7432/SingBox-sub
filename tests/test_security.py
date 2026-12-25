@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from singbox_sub import configs, create_app, tokens
+from singbox_sub import configs, create_app, pulls, tokens
 
 
 class SecurityTest(unittest.TestCase):
@@ -15,6 +15,7 @@ class SecurityTest(unittest.TestCase):
         for patcher in (
             mock.patch.object(configs, "CONFIG_DIR", root / "configs"),
             mock.patch.object(tokens, "TOKENS_PATH", root / "tokens.yaml"),
+            mock.patch.object(pulls, "PULLS_PATH", root / "pulls.json"),
             mock.patch.dict(os.environ, {"ADMIN_PASSWORD": "密碼"}),
         ):
             patcher.start()

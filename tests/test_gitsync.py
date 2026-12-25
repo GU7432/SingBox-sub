@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from singbox_sub import configs, create_app, gitsync, tokens
+from singbox_sub import configs, create_app, gitsync, pulls, tokens
 from singbox_sub.routes import webhook
 
 
@@ -25,6 +25,7 @@ class GitSyncTest(unittest.TestCase):
         for patcher in (
             mock.patch.object(configs, "CONFIG_DIR", self.configs),
             mock.patch.object(tokens, "TOKENS_PATH", root / "data" / "tokens.yaml"),
+            mock.patch.object(pulls, "PULLS_PATH", root / "data" / "pulls.json"),
             mock.patch.object(gitsync, "SYNC_STATE_PATH", root / "data" / "state.json"),
             mock.patch.object(gitsync, "CONFIG_BACKUP_DIR", self.backup),
             mock.patch.object(gitsync, "load_repo_settings", lambda: self.settings),

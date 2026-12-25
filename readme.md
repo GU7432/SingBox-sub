@@ -8,8 +8,9 @@ It also includes a password-protected web GUI at `/admin` for:
 - uploading `.json` config files
 - creating a blank `.json` config file
 - editing config JSON in the browser
-- creating named users with random tokens
-- generating subscription URLs
+- creating subscriptions with random or custom tokens, grouped by person
+- copying subscription URLs, or importing them into sing-box with a QR code
+- seeing when, from which IP, and which version each subscription last pulled
 
 ## Project Structure
 
@@ -23,7 +24,9 @@ It also includes a password-protected web GUI at `/admin` for:
 - `singbox_sub/auth.py` - admin auth, client IP, and token helpers
 - `singbox_sub/templates/admin.html` - admin page markup
 - `singbox_sub/static/admin.css` - admin page styling
+- `singbox_sub/pulls.py` - pull limit and last-pull records
 - `data/tokens.yaml` - users, tokens, and config bindings
+- `data/pulls.json` - last pull of each subscription (time, IP, version)
 - `data/configs/` - sing-box JSON config files
 - `Dockerfile` - image build
 - `docker-compose.yml` - compose deployment example
@@ -94,22 +97,31 @@ How a sync behaves:
   becomes a local file and is marked in `/admin`.
 - Local files are never touched, unless the repo has a file with the same name. The
   repo version then wins, and the local one is first copied to `data/configs-backup/`.
-- Clients get the new config on their next pull, subject to `min_pull_interval`.
+- Clients get the new config on their next pull. The pull limit never delays new content.
 - Run a single gunicorn worker (the default).
 
 ## Subscription URL
 
-Each user in `data/tokens.yaml` maps a username and token to a JSON config:
+Each entry under `users` in `data/tokens.yaml` is one subscription: a name and token
+bound to a JSON config. The optional `owner` groups subscriptions by person in `/admin`.
 
 ```yaml
 users:
   gfw:
     token: "jfisobndca"
     config: "123.json"
+    owner: "Mom"
 
 ip_whitelist: []
-min_pull_interval: 5
+min_pull_interval: 1800
+pull_limit: 10
 ```
+
+Each subscription may pull the same content at most `pull_limit` times (default 10)
+per `min_pull_interval` seconds (default 1800, `0` turns the limit off). After that it
+gets `429` with `Retry-After`. The count restarts when the content changes, so an
+updated config is always available at once. Requests without a valid token get `403`
+and are not counted or recorded. Both values can be changed in `/admin`.
 
 The subscription URL format is:
 
@@ -137,7 +149,7 @@ ADMIN_PASSWORD=your-strong-password
 ## Reverse proxy
 
 `TRUSTED_PROXY_COUNT` (default `1`) is the number of reverse proxies in front of
-the app. It decides which `X-Forwarded-For` entry is used for `ip_whitelist`. Use
+the app. It decides which `X-Forwarded-For` entry is used for `ip_whitelist` and the last-pull IP. Use
 `0` when the app is exposed directly, and `2` for setups like Cloudflare + nginx.
 A wrong value makes the whitelist match the wrong address, or lets clients fake it.
 

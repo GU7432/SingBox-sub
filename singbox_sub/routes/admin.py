@@ -1,6 +1,10 @@
-from flask import Blueprint, abort, redirect, request, url_for
+import io
+import math
 
-from ..admin import admin_redirect, render_admin
+import segno
+from flask import Blueprint, Response, abort, redirect, request, url_for
+
+from ..admin import admin_redirect, import_url, render_admin
 from ..auth import (
     admin_auth_required,
     generate_token,
@@ -17,6 +21,7 @@ from ..configs import (
     delete_config as configs_delete,
 )
 from ..gitsync import SyncError, repo_files, run_sync, sync_enabled
+from ..pulls import forget_pulls
 from ..tokens import edit_tokens, load_tokens
 
 admin_bp = Blueprint("admin", __name__, url_prefix="/admin")
@@ -106,7 +111,7 @@ def delete_config(name):
         ]
         if used_by:
             names = ", ".join(sorted(used_by))
-            return configs_redirect(f"無法刪除 {name}：{names} 正在使用，請先為使用者改選其他 config", "error", name)
+            return configs_redirect(f"無法刪除 {name}：{names} 正在使用，請先讓這些訂閱改用其他 config", "error", name)
 
         configs_delete(name)
     except ValueError as exc:
@@ -155,7 +160,7 @@ def existing_config(name):
 
 
 def submitted_token():
-    """使用者自訂的 token；留空時隨機產生。"""
+    """自訂的 token；留空時隨機產生。"""
     token = (request.form.get("token") or "").strip()
     if not token:
         return generate_token()
@@ -164,9 +169,23 @@ def submitted_token():
     return token
 
 
+def submitted_owner():
+    owner = (request.form.get("owner") or "").strip()
+    if len(owner) > 64 or not owner.isprintable():
+        raise ValueError("使用者名稱不可包含控制字元，長度最多 64")
+    return owner
+
+
+def set_owner(user, owner):
+    if owner:
+        user["owner"] = owner
+    else:
+        user.pop("owner", None)
+
+
 def require_user(tokens, name):
     if name not in tokens["users"]:
-        raise ValueError("找不到指定使用者")
+        raise ValueError("找不到指定的訂閱")
     return tokens["users"][name]
 
 
@@ -176,16 +195,18 @@ def users():
     username = (request.form.get("username") or "").strip()
     try:
         token = submitted_token()
+        owner = submitted_owner()
         config = existing_config(request.form.get("config"))
         if not username_is_valid(username):
-            raise ValueError("使用者名稱只能包含英數字、底線、連字號與句點，長度最多 64")
+            raise ValueError("訂閱名稱只能包含英數字、底線、連字號與句點，長度最多 64")
         with edit_tokens() as tokens:
             if username in tokens["users"]:
-                raise ValueError(f"使用者 {username} 已存在；要換 token 請按該使用者的鑰匙圖示")
+                raise ValueError(f"訂閱 {username} 已存在，請換一個名稱，例如 {username}-2")
             tokens["users"][username] = {"token": token, "config": config}
+            set_owner(tokens["users"][username], owner)
     except ValueError as exc:
         return back_redirect(str(exc), "error")
-    return back_redirect(f"已新增使用者：{username}")
+    return back_redirect(f"已新增訂閱：{username}")
 
 
 @admin_bp.route("/users/<name>/config", methods=["POST"])
@@ -200,19 +221,36 @@ def edit_user_config(name):
     return back_redirect(f"已變更 {name} 的 config 為 {config}")
 
 
-@admin_bp.route("/users/<name>/token", methods=["POST"])
+@admin_bp.route("/users/<name>/edit", methods=["POST"])
 @admin_auth_required
-def edit_user_token(name):
+def edit_user(name):
     try:
         token = submitted_token()
+        owner = submitted_owner()
         with edit_tokens() as tokens:
             user = require_user(tokens, name)
-            if user.get("token") == token:
-                raise ValueError("token 沒有變更")
+            token_changed = user.get("token") != token
             user["token"] = token
+            set_owner(user, owner)
     except ValueError as exc:
         return back_redirect(str(exc), "error")
-    return back_redirect(f"已更新 {name} 的 token，舊的訂閱網址已失效")
+    if token_changed:
+        return back_redirect(f"已更新 {name} 的 token，舊的訂閱網址已失效")
+    return back_redirect(f"已更新 {name}")
+
+
+@admin_bp.route("/users/<name>/qr")
+@admin_auth_required
+def user_qr(name):
+    user = load_tokens()["users"].get(name)
+    if user is None:
+        abort(404)
+    image = io.BytesIO()
+    segno.make(import_url(name, user.get("token", "")), error="l", micro=False).save(
+        image, kind="svg", light="white", omitsize=True
+    )
+    # 圖片內含 token，不可留在快取。
+    return Response(image.getvalue(), mimetype="image/svg+xml", headers={"Cache-Control": "no-store"})
 
 
 @admin_bp.route("/users/<name>/delete", methods=["POST"])
@@ -224,4 +262,21 @@ def delete_user(name):
             del tokens["users"][name]
     except ValueError as exc:
         return back_redirect(str(exc), "error")
-    return back_redirect(f"已刪除使用者：{name}")
+    forget_pulls(name)
+    return back_redirect(f"已刪除訂閱：{name}")
+
+
+@admin_bp.route("/pull-limit", methods=["POST"])
+@admin_auth_required
+def edit_pull_limit():
+    try:
+        minutes = float(request.form.get("minutes", ""))
+        limit = int(request.form.get("limit", ""))
+    except ValueError:
+        return back_redirect("拉取限制必須是數字", "error")
+    if not math.isfinite(minutes) or not 0 <= minutes <= 10080 or not 1 <= limit <= 10000:
+        return back_redirect("拉取限制超出範圍：時間 0～10080 分鐘，次數 1～10000", "error")
+    with edit_tokens() as tokens:
+        tokens["min_pull_interval"] = round(minutes * 60)
+        tokens["pull_limit"] = limit
+    return back_redirect("已更新拉取限制" if minutes else "已關閉拉取限制")

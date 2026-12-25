@@ -1,7 +1,10 @@
-from flask import redirect, render_template, url_for
+from urllib.parse import quote, urlsplit
 
-from .configs import list_configs, load_config_text
+from flask import redirect, render_template, request, url_for
+
+from .configs import content_version, list_configs, load_config_text
 from .gitsync import load_state, repo_branch, repo_files, sync_enabled, webhook_secret
+from .pulls import DEFAULT_PULL_LIMIT, load_pulls
 from .tokens import load_tokens
 
 
@@ -36,6 +39,43 @@ def group_configs(configs):
     return groups
 
 
+def subscription_url(username, token):
+    return url_for("subscription.sub", u=username, t=token, _external=True)
+
+
+def import_url(username, token):
+    """sing-box 客戶端的匯入連結，格式見官方文件 clients/general。"""
+    url = quote(subscription_url(username, token), safe="")
+    return f"sing-box://import-remote-profile?url={url}#{quote(username, safe='')}"
+
+
+def group_users(users):
+    """依所屬的人分組；沒有指定的放最後，key 是空字串。"""
+    groups = {}
+    for username, info in users.items():
+        groups.setdefault(str(info.get("owner") or ""), {})[username] = info
+    ungrouped = groups.pop("", None)
+    if ungrouped:
+        groups[""] = ungrouped
+    return groups
+
+
+def pull_status(users, configs):
+    """每個訂閱最後一次拉取的紀錄，以及拿到的是不是目前的內容。"""
+    pulls = load_pulls()
+    versions = {}
+    status = {}
+    for username, info in users.items():
+        pull = pulls.get(username)
+        if not pull:
+            continue
+        config = info.get("config")
+        if config in configs and config not in versions:
+            versions[config] = content_version(load_config_text(config))
+        status[username] = {**pull, "current": pull.get("version") == versions.get(config)}
+    return status
+
+
 def render_admin(message=None, message_type="ok", selected_config=None, selected_json=None):
     tokens = load_tokens()
     users = tokens.get("users", {}) or {}
@@ -63,12 +103,7 @@ def render_admin(message=None, message_type="ok", selected_config=None, selected
     local_configs = [config for config in configs if config not in managed]
 
     subscription_urls = {
-        username: url_for(
-            "subscription.sub",
-            u=username,
-            t=info.get("token", ""),
-            _external=True,
-        )
+        username: subscription_url(username, info.get("token", ""))
         for username, info in users.items()
     }
 
@@ -83,6 +118,12 @@ def render_admin(message=None, message_type="ok", selected_config=None, selected
         local_groups=group_configs(local_configs),
         config_users=config_users,
         users=users,
+        user_groups=group_users(users),
+        pulls=pull_status(users, configs),
+        pull_minutes=f"{int(tokens['min_pull_interval']) / 60:.4g}",
+        pull_limit=tokens.get("pull_limit", DEFAULT_PULL_LIMIT),
+        import_urls={name: import_url(name, info.get("token", "")) for name, info in users.items()},
+        local_address=urlsplit(request.host_url).hostname in ("localhost", "127.0.0.1", "::1"),
         subscription_urls=subscription_urls,
         selected_config=selected_config,
         selected_json=selected_json or "",
