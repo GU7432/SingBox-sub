@@ -4,7 +4,7 @@ from flask import redirect, render_template, request, url_for
 
 from .configs import content_version, list_configs, load_config_text
 from .gitsync import load_state, repo_branch, repo_files, sync_enabled, webhook_secret
-from .pulls import DEFAULT_PULL_LIMIT, load_pulls
+from .pulls import load_pulls
 from .tokens import load_tokens
 
 
@@ -120,8 +120,6 @@ def render_admin(message=None, message_type="ok", selected_config=None, selected
         users=users,
         user_groups=group_users(users),
         pulls=pull_status(users, configs),
-        pull_minutes=f"{int(tokens['min_pull_interval']) / 60:.4g}",
-        pull_limit=tokens.get("pull_limit", DEFAULT_PULL_LIMIT),
         import_urls={name: import_url(name, info.get("token", "")) for name, info in users.items()},
         local_address=urlsplit(request.host_url).hostname in ("localhost", "127.0.0.1", "::1"),
         subscription_urls=subscription_urls,

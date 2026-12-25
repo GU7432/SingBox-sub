@@ -4,7 +4,7 @@ from flask import Blueprint, Response, abort, request
 
 from ..auth import client_ip
 from ..configs import content_version, load_config_text
-from ..pulls import DEFAULT_PULL_LIMIT, record_pull, retry_after
+from ..pulls import record_pull
 from ..tokens import load_tokens
 
 subscription_bp = Blueprint("subscription", __name__)
@@ -23,8 +23,6 @@ def token_matches(user, token):
 def sub():
     cfg = load_tokens()
     ip_allow = cfg.get("ip_whitelist", []) or []
-    interval = int(cfg.get("min_pull_interval", 1800))
-    limit = max(int(cfg.get("pull_limit", DEFAULT_PULL_LIMIT)), 1)
 
     username = request.args.get("u", "").strip()
     token = request.args.get("t", "").strip()
@@ -42,9 +40,6 @@ def sub():
         abort(404)
 
     version = content_version(raw)
-    wait = retry_after(username, version, interval, limit)
-    if wait:
-        return Response("Too frequent", status=429, headers={"Retry-After": str(wait)})
     record_pull(username, ip, version)
 
     response = Response(raw, mimetype="application/json")

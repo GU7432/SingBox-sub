@@ -51,7 +51,6 @@ class SecurityTest(unittest.TestCase):
         tokens.save_tokens({
             "users": {"u": {"token": "t", "config": "a.json"}},
             "ip_whitelist": ["203.0.113.5"],
-            "min_pull_interval": 0,
         })
         with mock.patch.dict(os.environ, {"TRUSTED_PROXY_COUNT": proxies} if proxies else {}):
             client = create_app().test_client()

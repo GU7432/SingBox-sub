@@ -198,23 +198,6 @@
                 <p class="empty">{{ '先同步設定檔，才能新增訂閱。' if sync_enabled else '先新增一個設定檔，才能新增訂閱。' }}</p>
               {% endif %}
             </details>
-
-            <details class="pull-limit">
-              <summary>{% if pull_minutes == '0' %}拉取不限次數{% else %}同一份設定每 {{ pull_minutes }} 分鐘最多拉 {{ pull_limit }} 次{% endif %} · <span>修改</span></summary>
-              <form method="post" action="{{ url_for('admin.edit_pull_limit') }}">
-                <input type="hidden" name="view" value="{{ selected_config or '' }}">
-                <div>
-                  <label for="pull_minutes">時間（分鐘）</label>
-                  <input id="pull_minutes" type="number" name="minutes" min="0" max="10080" step="any" required value="{{ pull_minutes }}">
-                </div>
-                <div>
-                  <label for="pull_limit">次數</label>
-                  <input id="pull_limit" type="number" name="limit" min="1" max="10000" required value="{{ pull_limit }}">
-                </div>
-                <button class="soft" type="submit">儲存</button>
-                <p class="config-note">每個訂閱分開計算。設定更新後會重新計數，馬上就能拉到新版。時間填 0 代表不限制。</p>
-              </form>
-            </details>
         </div>
       </section>
 

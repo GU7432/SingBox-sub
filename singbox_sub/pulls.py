@@ -1,4 +1,4 @@
-"""訂閱的拉取限制（記憶體）與最後一次拉取紀錄（data/pulls.json）。"""
+"""每個訂閱最後一次的拉取紀錄（data/pulls.json）。"""
 import json
 import logging
 import threading
@@ -9,28 +9,7 @@ from .storage import atomic_write_text
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_PULL_LIMIT = 10
-
 _lock = threading.Lock()
-_windows = {}
-
-
-def retry_after(name, version, interval, limit):
-    """同一份內容在 interval 秒內最多拉 limit 次；可拉取時回傳 0，否則回傳要等的秒數。
-
-    內容更新後 version 會改變並重新計數，所以新設定一定拉得到。
-    """
-    if interval <= 0:
-        return 0
-    now = time.monotonic()
-    with _lock:
-        seen, started, count = _windows.get(name, (None, 0, 0))
-        if seen != version or now - started >= interval:
-            started, count = now, 0
-        if count >= limit:
-            return int(started + interval - now) + 1
-        _windows[name] = (version, started, count + 1)
-    return 0
 
 
 def load_pulls():
@@ -58,6 +37,4 @@ def record_pull(name, ip, version):
 
 
 def forget_pulls(name):
-    with _lock:
-        _windows.pop(name, None)
     _update(lambda pulls: pulls.pop(name, None))

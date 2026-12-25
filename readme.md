@@ -24,7 +24,7 @@ It also includes a password-protected web GUI at `/admin` for:
 - `singbox_sub/auth.py` - admin auth, client IP, and token helpers
 - `singbox_sub/templates/admin.html` - admin page markup
 - `singbox_sub/static/admin.css` - admin page styling
-- `singbox_sub/pulls.py` - pull limit and last-pull records
+- `singbox_sub/pulls.py` - last-pull records
 - `data/tokens.yaml` - users, tokens, and config bindings
 - `data/pulls.json` - last pull of each subscription (time, IP, version)
 - `data/configs/` - sing-box JSON config files
@@ -97,7 +97,7 @@ How a sync behaves:
   becomes a local file and is marked in `/admin`.
 - Local files are never touched, unless the repo has a file with the same name. The
   repo version then wins, and the local one is first copied to `data/configs-backup/`.
-- Clients get the new config on their next pull. The pull limit never delays new content.
+- Clients get the new config on their next pull.
 - Run a single gunicorn worker (the default).
 
 ## Subscription URL
@@ -113,15 +113,12 @@ users:
     owner: "Mom"
 
 ip_whitelist: []
-min_pull_interval: 1800
-pull_limit: 10
 ```
 
-Each subscription may pull the same content at most `pull_limit` times (default 10)
-per `min_pull_interval` seconds (default 1800, `0` turns the limit off). After that it
-gets `429` with `Retry-After`. The count restarts when the content changes, so an
-updated config is always available at once. Requests without a valid token get `403`
-and are not counted or recorded. Both values can be changed in `/admin`.
+`ip_whitelist` limits which client IPs may pull; leave it empty to allow all.
+
+Pulls are not rate limited. When the app is public, put rate limiting and access
+control for `/admin` in front of it, for example with Cloudflare.
 
 The subscription URL format is:
 

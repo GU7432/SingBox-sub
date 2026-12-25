@@ -4,7 +4,6 @@ import os
 import re
 import tempfile
 import threading
-import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -22,14 +21,13 @@ class AdminTest(unittest.TestCase):
             mock.patch.object(configs, "CONFIG_DIR", self.root / "configs"),
             mock.patch.object(tokens, "TOKENS_PATH", self.root / "tokens.yaml"),
             mock.patch.object(pulls, "PULLS_PATH", self.root / "pulls.json"),
-            mock.patch.dict(pulls._windows, clear=True),
             mock.patch.dict(os.environ, {"ADMIN_PASSWORD": "pw", "CONFIG_REPO_URL": ""}),
         ):
             patcher.start()
             self.addCleanup(patcher.stop)
         for name in ("a.json", "home/b.json"):
             configs.create_config(name)
-        tokens.save_tokens({"users": {"u": {"token": "t", "config": "a.json"}}, "min_pull_interval": 0})
+        tokens.save_tokens({"users": {"u": {"token": "t", "config": "a.json"}}})
         self.client = create_app().test_client()
 
     def post(self, path, **data):
@@ -113,29 +111,11 @@ class AdminTest(unittest.TestCase):
     def page(self):
         return self.client.get("/admin", auth=("admin", "pw")).get_data(as_text=True)
 
-    def test_pull_limit_resets_when_content_changes(self):
-        self.assertEqual(self.post("/admin/pull-limit", minutes="30", limit="2")["type"], "ok")
-        self.assertEqual([self.pull().status_code for _ in range(3)], [200, 200, 429])
-        self.assertTrue(1790 < int(self.pull().headers["Retry-After"]) <= 1801)
-        self.assertEqual(self.client.get("/sub?u=u&t=wrong").status_code, 403)
-        configs.save_config_text("a.json", '{"x": 1}')
-        self.assertEqual(self.pull().get_data(), b'{"x": 1}')
-
-    def test_pull_limit_window_expires(self):
-        self.assertEqual(pulls.retry_after("w", "v", 0.05, 1), 0)
-        self.assertGreater(pulls.retry_after("w", "v", 0.05, 1), 0)
-        time.sleep(0.06)
-        self.assertEqual(pulls.retry_after("w", "v", 0.05, 1), 0)
-
-    def test_old_interval_setting_allows_several_devices(self):
+    def test_repeated_pulls_are_allowed(self):
+        # 舊版 tokens.yaml 留下的設定不再有作用。
         with tokens.edit_tokens() as data:
             data["min_pull_interval"] = 1800
-        self.assertEqual([self.pull().status_code for _ in range(11)], [200] * 10 + [429])
-
-    def test_invalid_pull_limit(self):
-        for minutes, limit in (("x", "1"), ("nan", "1"), ("-1", "1"), ("1", "0"), ("", "")):
-            self.assertEqual(self.post("/admin/pull-limit", minutes=minutes, limit=limit)["type"], "error")
-        self.assertNotIn("pull_limit", tokens.load_tokens())
+        self.assertEqual({self.pull().status_code for _ in range(20)}, {200})
 
     def test_pull_record(self):
         self.assertIn("尚未拉取", self.page())

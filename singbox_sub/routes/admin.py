@@ -1,5 +1,4 @@
 import io
-import math
 
 import segno
 from flask import Blueprint, Response, abort, redirect, request, url_for
@@ -264,19 +263,3 @@ def delete_user(name):
         return back_redirect(str(exc), "error")
     forget_pulls(name)
     return back_redirect(f"已刪除訂閱：{name}")
-
-
-@admin_bp.route("/pull-limit", methods=["POST"])
-@admin_auth_required
-def edit_pull_limit():
-    try:
-        minutes = float(request.form.get("minutes", ""))
-        limit = int(request.form.get("limit", ""))
-    except ValueError:
-        return back_redirect("拉取限制必須是數字", "error")
-    if not math.isfinite(minutes) or not 0 <= minutes <= 10080 or not 1 <= limit <= 10000:
-        return back_redirect("拉取限制超出範圍：時間 0～10080 分鐘，次數 1～10000", "error")
-    with edit_tokens() as tokens:
-        tokens["min_pull_interval"] = round(minutes * 60)
-        tokens["pull_limit"] = limit
-    return back_redirect("已更新拉取限制" if minutes else "已關閉拉取限制")

@@ -60,7 +60,7 @@ class GitSyncTest(unittest.TestCase):
         self.git("commit", "-qm", "x")
 
     def bind(self, name):
-        tokens.save_tokens({"users": {"u": {"token": "t", "config": name}}, "min_pull_interval": 0})
+        tokens.save_tokens({"users": {"u": {"token": "t", "config": name}}})
 
     def post(self, path, **kwargs):
         return self.client.post(path, auth=("admin", "pw"), **kwargs)
