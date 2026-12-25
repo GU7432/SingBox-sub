@@ -20,6 +20,8 @@ docker run --rm -p 8000:8000 -e ADMIN_PASSWORD=your-strong-password -v ./data:/a
 # Run tests
 uv run python -m unittest discover -s tests
 
+# CI: check.yml builds the image and runs the tests in it on every PR (never publishes)
+
 # Lint / type-check — none configured (no linter, formatter, or type checker in pyproject.toml)
 ```
 
