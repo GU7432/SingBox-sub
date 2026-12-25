@@ -1,4 +1,4 @@
-FROM ghcr.io/astral-sh/uv:python3.13-bookworm-slim
+FROM ghcr.io/astral-sh/uv:python3.15-trixie-slim
 
 WORKDIR /app
 
@@ -20,4 +20,5 @@ COPY . .
 
 EXPOSE 8000
 
-CMD ["gunicorn", "--bind", "0.0.0.0:8000", "main:app"]
+# 限流與同步狀態存在記憶體，只能用 1 個 worker；以多執行緒同時處理請求
+CMD ["gunicorn", "--bind", "0.0.0.0:8000", "--workers", "1", "--threads", "8", "main:app"]
