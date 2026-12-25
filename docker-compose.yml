@@ -12,7 +12,7 @@ services:
       ADMIN_PASSWORD: "${ADMIN_PASSWORD:?請先設定 ADMIN_PASSWORD}"
       # 前方反向代理的層數；直接對外開放時設 0，Cloudflare 加 nginx 時設 2
       TRUSTED_PROXY_COUNT: "1"
-      # 選用：從 private git repo 同步 config（設定後後台的 config 變成唯讀）
+      # 選用：從 private git repo 同步 config（repo 檔案在後台為唯讀，本地檔案仍可編輯）
       # CONFIG_REPO_URL: "https://gitea.example.com/you/singbox-configs.git"
       # CONFIG_REPO_BRANCH: "main"
       # CONFIG_REPO_TOKEN: "Gitea 唯讀 token"

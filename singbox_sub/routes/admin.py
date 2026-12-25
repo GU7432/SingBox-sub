@@ -16,14 +16,13 @@ from ..configs import (
 from ..configs import (
     delete_config as configs_delete,
 )
-from ..gitsync import SyncError, load_state, run_sync, sync_enabled
+from ..gitsync import SyncError, repo_files, run_sync, sync_enabled
 from ..tokens import edit_tokens, load_tokens
 
 admin_bp = Blueprint("admin", __name__, url_prefix="/admin")
 admin_bp.before_request(reject_cross_site_post)
 
 CONFIGS_ANCHOR = "configs-title"
-READ_ONLY_MESSAGE = "config 由 git repo 管理，請到 repo 修改後 push。"
 
 
 
@@ -53,15 +52,12 @@ def index():
 @admin_bp.route("/configs/upload", methods=["POST"])
 @admin_auth_required
 def upload_config():
-    if sync_enabled():
-        return configs_redirect(READ_ONLY_MESSAGE, "error")
-
     uploaded = request.files.get("file")
     if not uploaded or not uploaded.filename:
         return configs_redirect("請選擇要上傳的 JSON 檔案。", "error")
 
     try:
-        name = sanitize_config_name(uploaded.filename)
+        name = local_config_name(uploaded.filename)
         if config_path(name).exists() and request.form.get("overwrite") != "1":
             raise ValueError(f"{name} 已存在，未覆蓋")
         raw = uploaded.read().decode("utf-8")
@@ -75,11 +71,8 @@ def upload_config():
 @admin_bp.route("/configs/new", methods=["POST"])
 @admin_auth_required
 def new_config():
-    if sync_enabled():
-        return configs_redirect(READ_ONLY_MESSAGE, "error")
-
     try:
-        name = request.form.get("name", "")
+        name = local_config_name(request.form.get("name"))
         create_config(name)
     except ValueError as exc:
         return configs_redirect(str(exc), "error")
@@ -103,9 +96,7 @@ def load_config(name):
 @admin_auth_required
 def delete_config(name):
     try:
-        name = sanitize_config_name(name)
-        if sync_enabled() and name in load_state().get("files", []):
-            return configs_redirect(READ_ONLY_MESSAGE, "error", name)
+        name = local_config_name(name)
 
         users = load_tokens().get("users", {}) or {}
         used_by = [
@@ -115,7 +106,7 @@ def delete_config(name):
         ]
         if used_by:
             names = ", ".join(sorted(used_by))
-            return configs_redirect(f"無法刪除，這個 config 正在被使用者使用：{names}", "error", name)
+            return configs_redirect(f"無法刪除 {name}：{names} 正在使用，請先為使用者改選其他 config", "error", name)
 
         configs_delete(name)
     except ValueError as exc:
@@ -127,12 +118,9 @@ def delete_config(name):
 @admin_bp.route("/configs/<path:name>", methods=["POST"])
 @admin_auth_required
 def save_config(name):
-    if sync_enabled():
-        return configs_redirect(READ_ONLY_MESSAGE, "error")
-
     raw = request.form.get("json_text", "")
     try:
-        name = sanitize_config_name(name)
+        name = local_config_name(name)
         save_config_text(name, raw)
     except ValueError as exc:
         return render_admin(str(exc), "error", selected_config=name, selected_json=raw), 400
@@ -150,6 +138,13 @@ def sync_configs():
     except SyncError as exc:
         return back_redirect(f"同步失敗：{exc}", "error")
     return back_redirect(f"已同步至 commit {state['commit'][:8]}，共 {len(state['files'])} 個 config")
+
+
+def local_config_name(name):
+    name = sanitize_config_name(name)
+    if name in repo_files():
+        raise ValueError(f"{name} 由 git repo 管理，請到 repo 修改後 push")
+    return name
 
 
 def existing_config(name):

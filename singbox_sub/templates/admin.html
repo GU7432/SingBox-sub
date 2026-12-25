@@ -1,43 +1,52 @@
 {% macro icon(name) %}<svg class="icon" aria-hidden="true"><use href="#i-{{ name }}"></use></svg>{% endmacro %}
 
+{% macro grouped_options(groups, source, selected) %}
+  {% for folder, names in groups.items() if names %}
+    <optgroup label="{{ [source, folder] | select | join(' / ') or '根目錄' }}">
+      {% for name in names %}
+        <option value="{{ name }}" {% if name == selected %}selected{% endif %}>{{ name }}</option>
+      {% endfor %}
+    </optgroup>
+  {% endfor %}
+{% endmacro %}
+
 {% macro config_options(selected) %}
   {% if selected and selected not in configs %}
     <option value="" selected disabled>{{ selected }}（檔案不存在）</option>
   {% endif %}
-  {% for folder, names in config_groups.items() %}
-    {% if folder %}<optgroup label="{{ folder }}/">{% endif %}
-    {% for name in names %}
-      <option value="{{ name }}" {% if name == selected %}selected{% endif %}>{{ name }}</option>
-    {% endfor %}
-    {% if folder %}</optgroup>{% endif %}
-  {% endfor %}
+  {{ grouped_options(repo_groups, 'Git repo', selected) }}
+  {{ grouped_options(local_groups, '本地' if sync_enabled else '', selected) }}
 {% endmacro %}
 
-{% macro config_folder(node) %}
+{% macro delete_attributes(config) %}
+  method="post"
+  action="{{ url_for('admin.delete_config', name=config) }}"
+  {% if not config_users.get(config) %}onsubmit='return confirm({{ ("確定要刪除 " ~ config ~ " 嗎？") | tojson }});'{% endif %}
+{% endmacro %}
+
+{% macro config_folder(node, source) %}
   {% for name, folder in node.folders.items() %}
-    <details class="config-folder" data-path="{{ folder.path }}" {% if (selected_config or '').startswith(folder.path) %}open{% endif %}>
-      <summary>{{ icon('folder') }}<span class="folder-name">{{ name }}</span><span class="count">{{ folder.count }}</span></summary>
-      <div class="config-folder-body">{{ config_folder(folder) }}</div>
+    <details class="config-folder" data-path="{{ source }}:{{ folder.path }}" {% if selected_config and selected_config.startswith(folder.path) and (selected_config in repo_configs) == (source == 'repo') %}open{% endif %}>
+      <summary>
+        <svg class="icon chevron" aria-hidden="true"><use href="#i-chevron"></use></svg>
+        {{ icon('folder') }}
+        <span class="folder-name">{{ name }}</span>
+        <span class="count">{{ folder.count }}</span>
+      </summary>
+      <div class="config-children">{{ config_folder(folder, source) }}</div>
     </details>
   {% endfor %}
   {% for config in node.files %}
     {% set used_by = config_users.get(config, []) %}
-    {% set managed = sync_enabled and config in (sync_state.files or []) %}
     <div class="config-row {{ 'active' if config == selected_config else '' }}" data-name="{{ config }}">
       <a class="config-link" href="{{ url_for('admin.index', config=config, _anchor='configs-title') }}" {% if config == selected_config %}aria-current="page"{% endif %}>
         {{ icon('file') }}
-        <span class="config-text">
-          <span class="config-name">{{ config.split('/')[-1] }}</span>
-          {% if used_by %}<span class="config-note">{{ used_by | join('、') }} 使用中</span>{% endif %}
-          {% if sync_enabled and not managed %}<span class="config-note warn">不在 repo 中，不會再更新</span>{% endif %}
-        </span>
+        <span class="config-name">{{ config.split('/')[-1] }}</span>
+        {% if source == 'local' and config in (sync_state.retained or []) %}<span class="tag warn" title="repo 已刪除這個檔案，內容不會再更新">repo 已移除</span>{% endif %}
+        {% if used_by %}<span class="tag" title="{{ used_by | join('、') }} 使用中">{{ used_by[0] if used_by | length == 1 else used_by | length ~ ' 人' }}</span>{% endif %}
       </a>
-      {% if not managed and not used_by %}
-        <form
-          method="post"
-          action="{{ url_for('admin.delete_config', name=config) }}"
-          onsubmit='return confirm({{ ("確定要刪除 " ~ config ~ " 嗎？") | tojson }});'
-        >
+      {% if source == 'local' %}
+        <form {{ delete_attributes(config) }}>
           <button class="icon-button danger" type="submit" title="刪除" aria-label="刪除 {{ config }}">{{ icon('trash') }}</button>
         </form>
       {% endif %}
@@ -59,6 +68,7 @@
     <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3.5 7.5a2 2 0 0 1 2-2h3.8l2.2 2.5h7a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></symbol>
     <symbol id="i-file" viewBox="0 0 24 24"><path d="M13.5 3.5H8a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V8zM13.5 3.5V8H18"/></symbol>
     <symbol id="i-trash" viewBox="0 0 24 24"><path d="M5 7h14M10 4h4M7 7l.8 11.2A2 2 0 0 0 9.8 20h4.400a2 2 0 0 0 2-1.800L17 7M10.5 11v5M13.5 11v5"/></symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9.5 7 5 5-5 5"/></symbol>
     <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="11" rx="2.5"/><path d="M15.5 8.500V7A2.5 2.5 0 0 0 13 4.500H7A2.5 2.5 0 0 0 4.5 7v6A2.5 2.5 0 0 0 7 15.500h1.5"/></symbol>
     <symbol id="i-sync" viewBox="0 0 24 24"><path d="M19.5 11a7.6 7.6 0 0 0-13.7-3.500L4.5 9M4.5 4.500V9H9M4.5 13a7.6 7.6 0 0 0 13.7 3.500l1.3-1.500M19.5 19.500V15H15"/></symbol>
     <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15.5" r="3.8"/><path d="m10.8 12.8 8.2-8.200M15.5 8.100l2.6 2.6"/></symbol>
@@ -69,20 +79,6 @@
   <div class="page">
     <header class="topbar">
       <h1>SingBox-sub</h1>
-      {% if sync_enabled %}
-        <div class="sync">
-          <p class="sync-status {{ 'failed' if sync_state.error else ('synced' if sync_state.commit else '') }}">
-            {% if sync_state.error %}同步失敗{% elif sync_state.commit %}已同步{% else %}尚未同步{% endif %}
-          </p>
-          <p class="sync-detail">
-            {{ sync_branch }}{% if sync_state.commit %} · {{ sync_state.commit[:8] }} · <time data-utc="{{ sync_state.synced_at }}">{{ sync_state.synced_at }}</time>{% endif %}
-          </p>
-          <form method="post" action="{{ url_for('admin.sync_configs') }}">
-            <input type="hidden" name="view" value="{{ selected_config or '' }}">
-            <button class="soft" type="submit" data-busy="同步中…">{{ icon('sync') }}立即同步</button>
-          </form>
-        </div>
-      {% endif %}
     </header>
 
     <main>
@@ -95,7 +91,6 @@
       {% if sync_enabled %}
         {% if sync_state.error %}<p class="message error">上次同步失敗（{{ sync_state.error_at }}）：{{ sync_state.error }}</p>{% endif %}
         {% for warning in sync_state.warnings or [] %}<p class="message warn">{{ warning }}</p>{% endfor %}
-        {% if not webhook_enabled %}<p class="message warn">未設定 webhook secret，只會定時或手動同步。</p>{% endif %}
       {% endif %}
 
       <section aria-labelledby="users-title">
@@ -109,8 +104,8 @@
               <span class="avatar tint-{{ loop.index0 % 4 }}" aria-hidden="true">{{ username[0] | upper }}</span>
               <div class="user-name">
                 <h3>{{ username }}</h3>
-                {% if sync_enabled and info.config in configs and info.config not in (sync_state.files or []) %}
-                  <p class="config-note warn">設定檔已不在 repo，請改選</p>
+                {% if info.config in local_configs and info.config in (sync_state.retained or []) %}
+                  <p class="config-note warn">設定檔已從 repo 移除，不會再更新</p>
                 {% endif %}
               </div>
               <form class="bind-form" method="post" action="{{ url_for('admin.edit_user_config', name=username) }}">
@@ -167,57 +162,91 @@
       <section aria-labelledby="configs-title">
         <div class="section-head">
           <h2 id="configs-title">設定檔</h2>
-          {% if sync_enabled %}<p>由 git repo 管理，這裡只供檢視</p>{% endif %}
         </div>
 
+        {% set read_only = selected_config in repo_configs %}
         <div class="workspace">
-          <aside class="files">
-            {% if not sync_enabled %}
-              <details class="add-config" {% if not configs %}open{% endif %}>
-                <summary>{{ icon('plus') }}新增或上傳</summary>
+          <div class="sources">
+            {% if sync_enabled %}
+              <section class="source" aria-labelledby="repo-title">
+                <header class="source-head">
+                  <div>
+                    <h3 id="repo-title">Git repo <span class="count">{{ repo_configs | length }}</span></h3>
+                    <p class="sync-status {{ 'failed' if sync_state.error else ('synced' if sync_state.commit else '') }}">
+                      {% if sync_state.error %}同步失敗{% elif sync_state.commit %}已同步{% else %}尚未同步{% endif %}
+                      {%- if sync_state.commit %} · <time data-utc="{{ sync_state.synced_at }}">{{ sync_state.synced_at }}</time>{% endif %}
+                    </p>
+                  </div>
+                  <form method="post" action="{{ url_for('admin.sync_configs') }}">
+                    <input type="hidden" name="view" value="{{ selected_config or '' }}">
+                    <button class="soft" type="submit" data-busy="同步中…">{{ icon('sync') }}立即同步</button>
+                  </form>
+                </header>
+                <nav class="config-list" aria-label="Git repo 檔案">
+                  {% if repo_configs %}
+                    {{ config_folder(repo_tree, 'repo') }}
+                  {% else %}
+                    <p class="empty">還沒有同步到檔案。</p>
+                  {% endif %}
+                </nav>
+                <footer class="source-foot">
+                  {{ sync_branch }}{% if sync_state.commit %} · {{ sync_state.commit[:8] }}{% endif %} · {{ '推送後自動同步' if webhook_enabled else '未設定 webhook，只會定時或手動同步' }}
+                </footer>
+              </section>
+            {% endif %}
+
+            <section class="source" aria-labelledby="local-title">
+              <details class="add-config" {% if not configs and not sync_enabled %}open{% endif %}>
+                <summary class="source-head">
+                  <h3 id="local-title">本地 <span class="count">{{ local_configs | length }}</span></h3>
+                  <span class="button soft">{{ icon('plus') }}新增</span>
+                </summary>
                 <form method="post" action="{{ url_for('admin.new_config') }}">
-                  <label for="new_config_name">空白 config</label>
+                  <label for="new_config_name">空白檔案，可含資料夾</label>
                   <div class="inline-fields">
                     <input id="new_config_name" name="name" required placeholder="home/phone.json">
-                    <button class="soft" type="submit">新增</button>
+                    <button class="soft" type="submit">建立</button>
                   </div>
                 </form>
                 <form class="upload-form" method="post" action="{{ url_for('admin.upload_config') }}" enctype="multipart/form-data">
-                  <label for="file">JSON 檔案</label>
+                  <label for="file">上傳 JSON 檔案</label>
                   <div class="inline-fields">
                     <input id="file" type="file" name="file" accept=".json,application/json" required>
                     <button class="soft" type="submit">上傳</button>
                   </div>
                 </form>
               </details>
-            {% endif %}
-
-            <nav class="config-list" aria-label="設定檔清單">
-              {% if configs %}
-                {{ config_folder(config_tree) }}
-              {% else %}
-                <p class="empty">還沒有設定檔。</p>
-              {% endif %}
-            </nav>
-          </aside>
+              <nav class="config-list" aria-label="本地檔案">
+                {% if local_configs %}
+                  {{ config_folder(local_tree, 'local') }}
+                {% else %}
+                  <p class="empty">還沒有本地檔案。</p>
+                {% endif %}
+              </nav>
+            </section>
+          </div>
 
           {% if selected_config %}
             <form class="editor" method="post" action="{{ url_for('admin.save_config', name=selected_config) }}">
               <div class="editor-head">
                 <h3>{{ selected_config }}</h3>
-                {% if not sync_enabled %}
+                {% if read_only %}
+                  <p class="config-note">Git repo 檔案，請到 repo 修改</p>
+                {% else %}
                   <div class="inline-fields">
+                    <button class="plain danger" type="submit" form="delete-selected">刪除</button>
                     <a class="button soft" href="{{ url_for('admin.load_config', name=selected_config) }}">重新載入</a>
                     <button type="submit">驗證並儲存</button>
                   </div>
                 {% endif %}
               </div>
-              <textarea id="json_text" {% if unsaved %}data-unsaved{% endif %} name="json_text" spellcheck="false" wrap="off" aria-label="Config JSON" {% if sync_enabled %}readonly{% endif %}>{{ selected_json }}</textarea>
+              <textarea id="json_text" {% if unsaved %}data-unsaved{% endif %} name="json_text" spellcheck="false" wrap="off" aria-label="Config JSON" {% if read_only %}readonly{% endif %}>{{ selected_json }}</textarea>
             </form>
+            {% if not read_only %}<form id="delete-selected" {{ delete_attributes(selected_config) }}></form>{% endif %}
           {% else %}
             <div class="empty-state">
               <h3>{{ '還沒有同步到設定檔' if sync_enabled else '還沒有設定檔' }}</h3>
-              <p>{{ '確認 repo 設定後，按右上方的「立即同步」。' if sync_enabled else '從左側新增空白檔案，或上傳既有的 sing-box JSON。' }}</p>
+              <p>{{ '確認 repo 設定後，按「立即同步」，或在本地區塊新增檔案。' if sync_enabled else '從左側新增空白檔案，或上傳既有的 sing-box JSON。' }}</p>
             </div>
           {% endif %}
         </div>
@@ -306,9 +335,9 @@
     }
 
     // 檔案清單有自己的捲軸，換頁後讓目前的檔案保持可見。
-    const list = document.querySelector(".config-list");
-    const active = list.querySelector(".config-row.active");
-    if (active) {
+    const active = document.querySelector(".config-row.active");
+    const list = active?.closest(".config-list");
+    if (list) {
       const offset = active.getBoundingClientRect().top - list.getBoundingClientRect().top;
       list.scrollTop = offset - list.clientHeight / 2;
     }

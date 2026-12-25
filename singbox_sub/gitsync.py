@@ -1,6 +1,7 @@
 """從 git repo（例如自架 Gitea）單向同步 config 到 data/configs/。
 
-repo 是唯一來源：先檢查 repo 內所有 JSON，全部通過才寫入；任何錯誤都保留現有檔案。
+repo 檔案在後台唯讀，與本地檔案共用 data/configs/。先檢查 repo 內所有 JSON，
+全部通過才寫入；任何錯誤都保留現有檔案。
 """
 
 import base64
@@ -102,6 +103,11 @@ def load_state():
     except (OSError, ValueError):
         state = {}
     return state if isinstance(state, dict) else {}
+
+
+def repo_files():
+    """目前由 repo 管理的檔名；未啟用同步時，全部都是本地檔案。"""
+    return set(load_state().get("files", [])) if sync_enabled() else set()
 
 
 def _save_state(state):
@@ -237,11 +243,19 @@ def _fetch_configs(git, settings):
     return commit, files, warnings
 
 
+def _backup(name, content):
+    path = CONFIG_BACKUP_DIR / name
+    if path.exists():
+        path = path.with_name(f"{path.name}.{int(time.time())}")
+    atomic_write_text(path, content.decode("utf-8", "replace"))
+
+
 def _publish(files, previous):
-    """寫入檔案並清掉 repo 已刪除的檔案，回傳仍被使用者綁定而保留的檔名。"""
+    """寫入 repo 檔案並清掉 repo 已刪除的檔案，回傳 (轉為本地的檔名, 警告)。"""
     users = load_tokens().get("users", {}) or {}
     bound = {info.get("config") for info in users.values()}
-    managed = set(previous.get("files", [])) | set(previous.get("retained", []))
+    managed = set(previous.get("files", []))
+    warnings = []
 
     for name, text in files.items():
         path = config_path(name)
@@ -251,21 +265,22 @@ def _publish(files, previous):
             if current == content:
                 continue
             if name not in managed:
-                # 第一次接管同名的本機檔案，先留一份備份。
-                atomic_write_text(CONFIG_BACKUP_DIR / name, current.decode("utf-8", "replace"))
+                _backup(name, current)
+                warnings.append(f"本地的 {name} 與 repo 同名，已改用 repo 版本；原內容備份在 data/configs-backup/")
         atomic_write_text(path, text)
 
-    retained = []
-    for name in sorted(managed - set(files)):
+    # 仍被使用者綁定的檔案不刪，轉為本地檔案，由管理者自行處理。
+    retained = {name for name in previous.get("retained", []) if name not in files and config_path(name).exists()}
+    for name in managed - set(files):
         path = config_path(name)
         if not path.exists():
             continue
         if name in bound:
-            retained.append(name)
+            retained.add(name)
         else:
             path.unlink()
             prune_empty_dirs(path)
-    return retained
+    return sorted(retained), warnings
 
 
 def _sync(settings, force):
@@ -281,14 +296,14 @@ def _sync(settings, force):
             return previous
         commit, files, warnings = _fetch_configs(git, settings)
 
-    retained = _publish(files, previous)
+    retained, replaced = _publish(files, previous)
     state = {
         "source": settings.source,
         "commit": commit,
         "synced_at": _now(),
         "files": sorted(files),
         "retained": retained,
-        "warnings": warnings,
+        "warnings": warnings + replaced,
         "error": None,
     }
     _save_state(state)

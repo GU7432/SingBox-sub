@@ -68,7 +68,7 @@ data/                            — Runtime data (not committed; Docker volume)
 - **Concurrency** — one gunicorn worker with threads (throttle and sync lock are in memory). Change `tokens.yaml` only through `edit_tokens()`, which holds a lock; `load_tokens()` returns a copy of a cache keyed on file stat.
 - **Atomic file writes** — `storage.atomic_write_text()` writes via temp file + `os.replace` to avoid partial writes.
 - **Config name validation** — `sanitize_config_name()` enforces `.json` extension, no path traversal, no dot-prefixed segments; `/` denotes subfolders (`home/phone.json`).
-- **Git sync** — enabled by `CONFIG_REPO_URL`; the repo is the only source, so config editing in the GUI is read-only. All JSON must parse before anything is written. Triggered by signed webhook, polling, startup and the GUI button. Assumes a single process.
+- **Git sync** — enabled by `CONFIG_REPO_URL`; repo files (`repo_files()`) are read-only in the GUI, everything else in `data/configs/` is a local file the GUI fully manages. All JSON must parse before anything is written. Triggered by signed webhook, polling, startup and the GUI button. Assumes a single process.
 - **In-memory pull throttle** — `subscription._last_pull` dict tracks per-user pull intervals from `tokens.yaml` `min_pull_interval` (default 1800s).
 - **ETag-based caching** — subscription responses use SHA-256 of the raw file as ETag; clients can send `If-None-Match` for 304 responses.
 - **Admin auth** — HTTP Basic Auth, username always `admin`, password from `ADMIN_PASSWORD` env var. Uses `secrets.compare_digest` for timing-safe comparison.

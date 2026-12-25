@@ -1,7 +1,7 @@
 from flask import redirect, render_template, url_for
 
 from .configs import list_configs, load_config_text
-from .gitsync import load_state, repo_branch, sync_enabled, webhook_secret
+from .gitsync import load_state, repo_branch, repo_files, sync_enabled, webhook_secret
 from .tokens import load_tokens
 
 
@@ -13,7 +13,7 @@ def admin_redirect(message, message_type="ok", selected_config=None, anchor=None
 
 
 def build_config_tree(configs):
-    """把 config 路徑整理成巢狀資料夾，供左側的檔案瀏覽器使用。"""
+    """把 config 路徑整理成巢狀資料夾，供檔案瀏覽器使用。"""
     root = {"path": "", "folders": {}, "files": [], "count": 0}
     for config in configs:
         node = root
@@ -58,6 +58,10 @@ def render_admin(message=None, message_type="ok", selected_config=None, selected
     if selected_config and selected_json is None:
         selected_json = load_config_text(selected_config)
 
+    managed = repo_files()
+    repo_configs = [config for config in configs if config in managed]
+    local_configs = [config for config in configs if config not in managed]
+
     subscription_urls = {
         username: url_for(
             "subscription.sub",
@@ -71,8 +75,12 @@ def render_admin(message=None, message_type="ok", selected_config=None, selected
     return render_template(
         "admin.html",
         configs=configs,
-        config_tree=build_config_tree(configs),
-        config_groups=group_configs(configs),
+        repo_configs=repo_configs,
+        repo_tree=build_config_tree(repo_configs),
+        repo_groups=group_configs(repo_configs),
+        local_configs=local_configs,
+        local_tree=build_config_tree(local_configs),
+        local_groups=group_configs(local_configs),
         config_users=config_users,
         users=users,
         subscription_urls=subscription_urls,

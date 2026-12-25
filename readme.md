@@ -62,9 +62,10 @@ the GUI.
 
 ## Sync configs from Gitea
 
-Set `CONFIG_REPO_URL` to make a git repo the only source of configs. The config
-part of `/admin` becomes read-only; users are still managed there and are never
-written to git.
+Set `CONFIG_REPO_URL` to sync configs from a git repo. `/admin` then shows two
+blocks: repo files, which are read-only, and local files, which can still be
+created, uploaded, edited and deleted. Users can be bound to either. Local files
+and users are never written to git.
 
 | Variable | Default | Description |
 | --- | --- | --- |
@@ -89,10 +90,10 @@ How a sync behaves:
   (such as `.gitea/`) and symlinks are skipped.
 - If any file is not valid JSON, nothing is changed and `/admin` shows the error.
   Only JSON syntax is checked, not whether sing-box accepts the config.
-- A config removed from the repo is deleted, unless a user is still bound to it.
-- Local configs that are not in the repo are kept and marked in `/admin`. A local
-  file replaced by a repo file of the same name is first copied to
-  `data/configs-backup/`.
+- A config removed from the repo is deleted. If a user is still bound to it, it
+  becomes a local file and is marked in `/admin`.
+- Local files are never touched, unless the repo has a file with the same name. The
+  repo version then wins, and the local one is first copied to `data/configs-backup/`.
 - Clients get the new config on their next pull, subject to `min_pull_interval`.
 - Run a single gunicorn worker (the default).
 
