@@ -29,6 +29,14 @@ admin_bp.before_request(reject_cross_site_post)
 CONFIGS_ANCHOR = "configs-title"
 
 
+@admin_bp.after_request
+def protect_admin_page(response):
+    # 禁止其他網站嵌入後台，避免誘導點擊（clickjacking）；頁面含 token，不可留在快取。
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Content-Security-Policy"] = "frame-ancestors 'none'"
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
 
 def configs_redirect(message, message_type="ok", selected_config=None):
     return admin_redirect(message, message_type, selected_config, CONFIGS_ANCHOR)
@@ -248,8 +256,7 @@ def user_qr(name):
     segno.make(import_url(name, user.get("token", "")), error="l", micro=False).save(
         image, kind="svg", light="white", omitsize=True
     )
-    # 圖片內含 token，不可留在快取。
-    return Response(image.getvalue(), mimetype="image/svg+xml", headers={"Cache-Control": "no-store"})
+    return Response(image.getvalue(), mimetype="image/svg+xml")
 
 
 @admin_bp.route("/users/<name>/delete", methods=["POST"])
