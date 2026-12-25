@@ -80,6 +80,17 @@ class GunicornPathTest(unittest.TestCase):
         for path in sorted(encoded):
             self.assertEqual(self.status(path), 404, path)
 
+    def test_ambiguous_requests_are_rejected(self):
+        # 請求走私：代理與 gunicorn 對請求長度的解讀不可不同。
+        for headers, body in (
+            (b"Content-Length: 6\r\nTransfer-Encoding: chunked", b"0\r\n\r\nG"),
+            (b"Transfer-Encoding: xchunked", b""),
+        ):
+            with socket.create_connection(("127.0.0.1", self.port), 5) as connection:
+                connection.sendall(b"POST /healthz HTTP/1.1\r\nHost: x\r\n" + headers + b"\r\n\r\n" + body)
+                status = int(connection.recv(4096).split()[1])
+            self.assertIn(status, (400, 501), headers)
+
     def test_only_admin_paths_reach_admin(self):
         for path in (
             "/x/../admin", "/x/%2e%2e/admin", "/static/../admin", "/ADMIN", "/admin;x", "/admin%3Fx",

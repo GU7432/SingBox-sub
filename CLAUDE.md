@@ -20,7 +20,7 @@ docker run --rm -p 8000:8000 -e ADMIN_PASSWORD=your-strong-password -v ./data:/a
 # Run tests
 uv run python -m unittest discover -s tests
 
-# CI: check.yml builds the image and runs the tests in it on every push to any branch and every PR (never publishes)
+# CI: check.yml builds the image and runs the tests in it on every push to any branch and every PR (never publishes), and audits locked dependencies
 
 # Lint / type-check — none configured (no linter, formatter, or type checker in pyproject.toml)
 ```
@@ -68,6 +68,8 @@ data/                            — Runtime data (not committed; Docker volume)
 - **ProxyFix middleware** — trusts `TRUSTED_PROXY_COUNT` hops of `X-Forwarded-For` (default 1, `0` disables it). Use `request.remote_addr` via `client_ip()`; never parse the header directly, clients can forge it.
 - **Encoded slashes** — `reject_encoded_slash()` returns 404 for any request whose raw path contains `%2F`. gunicorn decodes it to `/` but proxies such as Cloudflare Access do not, so `/admin%2Fusers` would bypass a rule on `/admin`. `tests/test_paths.py` checks this through a real gunicorn.
 - **CSRF** — `reject_cross_site_post()` runs before every admin request and checks `Sec-Fetch-Site`, then `Origin`.
+- **Admin response headers** — `protect_admin_page()` forbids framing (clickjacking) and caching (the page contains tokens) for every `/admin` response.
+- **Attack tests** — `tests/test_attacks.py` checks every route in `url_map`; a route that needs no password must be added to `PUBLIC` there, or the test fails.
 - **Concurrency** — one gunicorn worker with threads (the sync lock, `tokens.yaml` lock and last-pull lock are in memory). Change `tokens.yaml` only through `edit_tokens()`, which holds a lock; `load_tokens()` returns a copy of a cache keyed on file stat.
 - **Atomic file writes** — `storage.atomic_write_text()` writes via temp file + `os.replace` to avoid partial writes.
 - **Config name validation** — `sanitize_config_name()` enforces `.json` extension, no path traversal, no dot-prefixed segments; `/` denotes subfolders (`home/phone.json`).

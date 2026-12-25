@@ -34,3 +34,20 @@ jobs:
       - name: Show container logs
         if: failure()
         run: docker logs app || true
+
+  audit:
+    name: Audit dependencies
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # 只查實際安裝的鎖定版本；有新公布的漏洞時，沒改程式也會失敗
+      - name: Check locked dependencies for known vulnerabilities
+        run: |
+          docker run --rm -v "$PWD:/src:ro" -w /src ghcr.io/astral-sh/uv:python3.15-trixie-slim sh -ec '
+            uv export --quiet --frozen --no-dev --no-emit-project --output-file /tmp/requirements.txt
+            uvx --python 3.13 pip-audit==2.10.1 --requirement /tmp/requirements.txt --require-hashes --disable-pip
+          '
