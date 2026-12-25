@@ -16,8 +16,12 @@ def reject_encoded_slash():
     WSGI 伺服器會把 %2F 還原成 /，前方的代理（如 Cloudflare Access）則不會，
     因此 /admin%2Fusers 之類的網址能繞過只保護 /admin 的規則。
     """
-    path = request.environ.get("RAW_URI", "").partition("?")[0]
-    if "%2f" in path.lower():
+    # gunicorn 用 RAW_URI、uWSGI 用 REQUEST_URI；都讀不到就無法得知原始路徑，
+    # 視為不受支援的伺服器而拒絕，絕不靜默放行。
+    raw = request.environ.get("RAW_URI") or request.environ.get("REQUEST_URI")
+    if raw is None:
+        abort(404)
+    if "%2f" in raw.partition("?")[0].lower():
         abort(404)
 
 

@@ -89,11 +89,28 @@ class GunicornPathTest(unittest.TestCase):
 
 
 class DevServerPathTest(unittest.TestCase):
+    def setUp(self):
+        patcher = mock.patch.dict(os.environ, {"ADMIN_PASSWORD": "pw", "CONFIG_REPO_URL": ""})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.client = create_app().test_client()
+
     def test_encoded_slash_is_rejected(self):
-        with mock.patch.dict(os.environ, {"ADMIN_PASSWORD": "pw", "CONFIG_REPO_URL": ""}):
-            client = create_app().test_client()
         for path in ("/admin%2Fusers%2Fx%2Fqr", "/%2fadmin"):
-            self.assertEqual(client.get(path).status_code, 404, path)
+            self.assertEqual(self.client.get(path).status_code, 404, path)
+
+    def test_request_uri_fallback(self):
+        # 只有 REQUEST_URI 的伺服器(如 uWSGI)也要擋下。
+        response = self.client.get("/healthz", environ_overrides={"RAW_URI": None, "REQUEST_URI": "/admin%2Fx"})
+        self.assertEqual(response.status_code, 404)
+
+    def test_fails_closed_without_raw_uri(self):
+        # 讀不到原始路徑的伺服器一律拒絕,不可讓保護靜默失效。
+        response = self.client.get("/healthz", environ_overrides={"RAW_URI": None, "REQUEST_URI": None})
+        self.assertEqual(response.status_code, 404)
+
+    def test_normal_request_still_works(self):
+        self.assertEqual(self.client.get("/healthz").status_code, 200)
 
 
 if __name__ == "__main__":
