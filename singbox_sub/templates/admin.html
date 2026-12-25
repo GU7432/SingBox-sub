@@ -15,7 +15,7 @@
 
 {% macro config_folder(node) %}
   {% for name, folder in node.folders.items() %}
-    <details class="config-folder" {% if (selected_config or '').startswith(folder.path) %}open{% endif %}>
+    <details class="config-folder" data-path="{{ folder.path }}" {% if (selected_config or '').startswith(folder.path) %}open{% endif %}>
       <summary>{{ icon('folder') }}<span class="folder-name">{{ name }}</span><span class="count">{{ folder.count }}</span></summary>
       <div class="config-folder-body">{{ config_folder(folder) }}</div>
     </details>
@@ -23,7 +23,7 @@
   {% for config in node.files %}
     {% set used_by = config_users.get(config, []) %}
     {% set managed = sync_enabled and config in (sync_state.files or []) %}
-    <div class="config-row {{ 'active' if config == selected_config else '' }}">
+    <div class="config-row {{ 'active' if config == selected_config else '' }}" data-name="{{ config }}">
       <a class="config-link" href="{{ url_for('admin.index', config=config, _anchor='configs-title') }}" {% if config == selected_config %}aria-current="page"{% endif %}>
         {{ icon('file') }}
         <span class="config-text">
@@ -52,7 +52,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <title>SingBox-sub</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='admin.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='admin.css', v=css_version) }}">
 </head>
 <body>
   <svg hidden>
@@ -61,6 +61,8 @@
     <symbol id="i-trash" viewBox="0 0 24 24"><path d="M5 7h14M10 4h4M7 7l.8 11.2A2 2 0 0 0 9.8 20h4.400a2 2 0 0 0 2-1.800L17 7M10.5 11v5M13.5 11v5"/></symbol>
     <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="11" rx="2.5"/><path d="M15.5 8.500V7A2.5 2.5 0 0 0 13 4.500H7A2.5 2.5 0 0 0 4.5 7v6A2.5 2.5 0 0 0 7 15.500h1.5"/></symbol>
     <symbol id="i-sync" viewBox="0 0 24 24"><path d="M19.5 11a7.6 7.6 0 0 0-13.7-3.500L4.5 9M4.5 4.500V9H9M4.5 13a7.6 7.6 0 0 0 13.7 3.500l1.3-1.500M19.5 19.500V15H15"/></symbol>
+    <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15.5" r="3.8"/><path d="m10.8 12.8 8.2-8.200M15.5 8.100l2.6 2.6"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m7 7 10 10M17 7 7 17"/></symbol>
     <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5.500v13M5.5 12h13"/></symbol>
   </svg>
 
@@ -76,7 +78,8 @@
             {{ sync_branch }}{% if sync_state.commit %} · {{ sync_state.commit[:8] }} · <time data-utc="{{ sync_state.synced_at }}">{{ sync_state.synced_at }}</time>{% endif %}
           </p>
           <form method="post" action="{{ url_for('admin.sync_configs') }}">
-            <button class="soft" type="submit">{{ icon('sync') }}立即同步</button>
+            <input type="hidden" name="view" value="{{ selected_config or '' }}">
+            <button class="soft" type="submit" data-busy="同步中…">{{ icon('sync') }}立即同步</button>
           </form>
         </div>
       {% endif %}
@@ -84,7 +87,10 @@
 
     <main>
       {% if message %}
-        <p class="message {{ 'error' if message_type == 'error' else '' }}" role="{{ 'alert' if message_type == 'error' else 'status' }}">{{ message }}</p>
+        <div class="toast {{ 'error' if message_type == 'error' else '' }}" role="{{ 'alert' if message_type == 'error' else 'status' }}">
+          <p>{{ message }}</p>
+          <button class="icon-button" type="button" aria-label="關閉訊息">{{ icon('close') }}</button>
+        </div>
       {% endif %}
       {% if sync_enabled %}
         {% if sync_state.error %}<p class="message error">上次同步失敗（{{ sync_state.error_at }}）：{{ sync_state.error }}</p>{% endif %}
@@ -101,17 +107,30 @@
           {% for username, info in users.items() %}
             <article class="user-row">
               <span class="avatar tint-{{ loop.index0 % 4 }}" aria-hidden="true">{{ username[0] | upper }}</span>
-              <h3>{{ username }}</h3>
+              <div class="user-name">
+                <h3>{{ username }}</h3>
+                {% if sync_enabled and info.config in configs and info.config not in (sync_state.files or []) %}
+                  <p class="config-note warn">設定檔已不在 repo，請改選</p>
+                {% endif %}
+              </div>
               <form class="bind-form" method="post" action="{{ url_for('admin.edit_user_config', name=username) }}">
+                <input type="hidden" name="view" value="{{ selected_config or '' }}">
                 <select name="config" aria-label="{{ username }} 使用的 config" autocomplete="off" required>
                   {{ config_options(info.config) }}
                 </select>
                 <button type="submit">套用</button>
               </form>
               <button class="soft copy-button" type="button" aria-label="複製 {{ username }} 的訂閱網址" data-copy-text="{{ subscription_urls[username] }}">{{ icon('copy') }}<span>複製訂閱網址</span></button>
+              <div class="row-actions">
+              <form method="post" action="{{ url_for('admin.reset_user_token', name=username) }}" onsubmit='return confirm({{ ("重設 " ~ username ~ " 的訂閱網址？舊網址會立即失效。") | tojson }});'>
+                <input type="hidden" name="view" value="{{ selected_config or '' }}">
+                <button class="icon-button" type="submit" title="重設訂閱網址" aria-label="重設 {{ username }} 的訂閱網址">{{ icon('key') }}</button>
+              </form>
               <form method="post" action="{{ url_for('admin.delete_user', name=username) }}" onsubmit='return confirm({{ ("確定要刪除使用者 " ~ username ~ " 嗎？") | tojson }});'>
+                <input type="hidden" name="view" value="{{ selected_config or '' }}">
                 <button class="icon-button danger" type="submit" title="刪除" aria-label="刪除使用者 {{ username }}">{{ icon('trash') }}</button>
               </form>
+              </div>
             </article>
           {% else %}
             <p class="empty">還沒有使用者，新增一位就能取得訂閱網址。</p>
@@ -119,7 +138,9 @@
 
           <details class="add-user" {% if not users %}open{% endif %}>
             <summary>{{ icon('plus') }}新增使用者</summary>
+            {% if configs %}
             <form class="user-form" method="post" action="{{ url_for('admin.users') }}">
+              <input type="hidden" name="view" value="{{ selected_config or '' }}">
               <div>
                 <label for="username">使用者名稱</label>
                 <input id="username" name="username" required pattern="[A-Za-z0-9_.\-]{1,64}" placeholder="gfw">
@@ -131,15 +152,14 @@
                 </select>
               </div>
               <div>
-                <label for="token">Token</label>
+                <label for="token">Token（選填）</label>
                 <input id="token" name="token" placeholder="留空會自動產生">
               </div>
-              <label class="checkbox-field">
-                <input type="checkbox" name="generate_token" value="1" checked>
-                自動產生 token
-              </label>
-              <button type="submit">儲存使用者</button>
+              <button type="submit">新增使用者</button>
             </form>
+            {% else %}
+              <p class="empty">{{ '先同步設定檔，才能新增使用者。' if sync_enabled else '先新增一個設定檔，才能新增使用者。' }}</p>
+            {% endif %}
           </details>
         </div>
       </section>
@@ -162,7 +182,7 @@
                     <button class="soft" type="submit">新增</button>
                   </div>
                 </form>
-                <form method="post" action="{{ url_for('admin.upload_config') }}" enctype="multipart/form-data">
+                <form class="upload-form" method="post" action="{{ url_for('admin.upload_config') }}" enctype="multipart/form-data">
                   <label for="file">JSON 檔案</label>
                   <div class="inline-fields">
                     <input id="file" type="file" name="file" accept=".json,application/json" required>
@@ -192,7 +212,7 @@
                   </div>
                 {% endif %}
               </div>
-              <textarea id="json_text" name="json_text" spellcheck="false" wrap="off" aria-label="Config JSON" {% if sync_enabled %}readonly{% endif %}>{{ selected_json }}</textarea>
+              <textarea id="json_text" {% if unsaved %}data-unsaved{% endif %} name="json_text" spellcheck="false" wrap="off" aria-label="Config JSON" {% if sync_enabled %}readonly{% endif %}>{{ selected_json }}</textarea>
             </form>
           {% else %}
             <div class="empty-state">
@@ -206,6 +226,85 @@
   </div>
 
   <script>
+    // 重新整理時不要再次顯示同一則訊息。
+    const address = new URL(location.href);
+    if (address.searchParams.has("message")) {
+      address.searchParams.delete("message");
+      address.searchParams.delete("type");
+      history.replaceState(null, "", address);
+    }
+    const toast = document.querySelector(".toast");
+    if (toast) {
+      toast.querySelector("button").addEventListener("click", () => toast.remove());
+      if (!toast.classList.contains("error")) window.setTimeout(() => toast.remove(), 5000);
+    }
+
+    // 換頁後保留展開的資料夾；目前檔案所在的資料夾由伺服器展開。
+    const folders = [...document.querySelectorAll(".config-folder")];
+    let opened = [];
+    try {
+      opened = JSON.parse(sessionStorage.getItem("open-folders")) || [];
+    } catch {}
+    folders.forEach((folder) => {
+      if (opened.includes(folder.dataset.path)) folder.open = true;
+      folder.addEventListener("toggle", () => {
+        const paths = folders.filter((item) => item.open).map((item) => item.dataset.path);
+        try {
+          sessionStorage.setItem("open-folders", JSON.stringify(paths));
+        } catch {}
+      });
+    });
+
+    // 上傳會覆蓋同名檔案時先詢問。
+    document.querySelector(".upload-form")?.addEventListener("submit", (event) => {
+      const form = event.target;
+      const name = form.querySelector("[type=file]").files[0]?.name;
+      const exists = [...document.querySelectorAll(".config-row")].some((row) => row.dataset.name === name);
+      if (!exists) return;
+      if (!confirm(`${name} 已存在，要覆蓋嗎？`)) {
+        event.preventDefault();
+        return;
+      }
+      const field = document.createElement("input");
+      field.type = "hidden";
+      field.name = "overwrite";
+      field.value = "1";
+      form.append(field);
+    });
+
+    // 送出後停用按鈕，避免重複送出。
+    let busy = null;
+    const release = () => {
+      if (!busy) return;
+      busy.button.disabled = false;
+      busy.button.replaceChildren(...busy.content);
+      busy = null;
+    };
+    document.addEventListener("submit", (event) => {
+      const button = event.submitter;
+      if (event.defaultPrevented || !button) return;
+      busy = { button, content: [...button.childNodes] };
+      button.disabled = true;
+      if (button.dataset.busy) button.textContent = button.dataset.busy;
+    });
+    window.addEventListener("pageshow", release);
+
+    // 編輯內容尚未儲存時，離開前先提醒。
+    const editor = document.querySelector("#json_text:not([readonly])");
+    if (editor) {
+      const saved = "unsaved" in editor.dataset ? null : editor.value;
+      let saving = false;
+      editor.form.addEventListener("submit", () => {
+        saving = true;
+      });
+      window.addEventListener("beforeunload", (event) => {
+        if (saving || editor.value === saved) return;
+        event.preventDefault();
+        window.setTimeout(release, 0);
+      });
+      if (saved === null) editor.scrollIntoView({ block: "center" });
+    }
+
     // 檔案清單有自己的捲軸，換頁後讓目前的檔案保持可見。
     const list = document.querySelector(".config-list");
     const active = list.querySelector(".config-row.active");

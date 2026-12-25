@@ -65,11 +65,12 @@ data/                            — Runtime data (not committed; Docker volume)
 - **Blueprints** — `admin_bp` (prefix `/admin`), `webhook_bp` (`/webhook/gitea`) and `subscription_bp` (root `/sub` and `/healthz`).
 - **ProxyFix middleware** — trusts `TRUSTED_PROXY_COUNT` hops of `X-Forwarded-For` (default 1, `0` disables it). Use `request.remote_addr` via `client_ip()`; never parse the header directly, clients can forge it.
 - **CSRF** — `reject_cross_site_post()` runs before every admin request and checks `Sec-Fetch-Site`, then `Origin`.
+- **Concurrency** — one gunicorn worker with threads (throttle and sync lock are in memory). Change `tokens.yaml` only through `edit_tokens()`, which holds a lock; `load_tokens()` returns a copy of a cache keyed on file stat.
 - **Atomic file writes** — `storage.atomic_write_text()` writes via temp file + `os.replace` to avoid partial writes.
 - **Config name validation** — `sanitize_config_name()` enforces `.json` extension, no path traversal, no dot-prefixed segments; `/` denotes subfolders (`home/phone.json`).
 - **Git sync** — enabled by `CONFIG_REPO_URL`; the repo is the only source, so config editing in the GUI is read-only. All JSON must parse before anything is written. Triggered by signed webhook, polling, startup and the GUI button. Assumes a single process.
 - **In-memory pull throttle** — `subscription._last_pull` dict tracks per-user pull intervals from `tokens.yaml` `min_pull_interval` (default 1800s).
-- **ETag-based caching** — subscription responses use SHA-256 of sorted JSON as ETag; clients can send `If-None-Match` for 304 responses.
+- **ETag-based caching** — subscription responses use SHA-256 of the raw file as ETag; clients can send `If-None-Match` for 304 responses.
 - **Admin auth** — HTTP Basic Auth, username always `admin`, password from `ADMIN_PASSWORD` env var. Uses `secrets.compare_digest` for timing-safe comparison.
 - **Token generation** — `secrets.token_urlsafe(64)` for user tokens.
 
@@ -81,6 +82,6 @@ data/                            — Runtime data (not committed; Docker volume)
 
 ### Dependencies
 
-- Python 3.13 (hard-pinned in `pyproject.toml` and `.python-version`)
-- Flask 3.0, gunicorn, PyYAML, python-dotenv
+- Python 3.15 (hard-pinned in `pyproject.toml` and `.python-version`)
+- Flask 3.1, gunicorn, PyYAML, python-dotenv
 - Dependency management: `uv` (astral-sh), with `uv.lock` for reproducible builds

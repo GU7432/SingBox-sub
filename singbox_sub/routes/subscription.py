@@ -1,11 +1,10 @@
 import hashlib
-import json
 import time
 
 from flask import Blueprint, Response, abort, request
 
 from ..auth import client_ip
-from ..configs import config_path, load_config_json, load_config_text
+from ..configs import load_config_text
 from ..tokens import load_tokens
 
 subscription_bp = Blueprint("subscription", __name__)
@@ -36,27 +35,15 @@ def sub():
         return Response("Too frequent", status=429)
     _last_pull[username] = now
 
-    config_name = users[username].get("config")
     try:
-        path = config_path(config_name)
-    except ValueError:
+        raw = load_config_text(users[username].get("config"))
+    except (ValueError, FileNotFoundError):
         abort(404)
-    if not path.exists():
-        abort(404)
-
-    raw = load_config_text(config_name)
-    config_data = load_config_json(config_name)
-    version_hash = hashlib.sha256(
-        json.dumps(config_data, sort_keys=True).encode()
-    ).hexdigest()[:16]
-
-    if request.headers.get("If-None-Match") == version_hash:
-        return Response(status=304)
 
     response = Response(raw, mimetype="application/json")
-    response.headers["ETag"] = version_hash
+    response.set_etag(hashlib.sha256(raw.encode()).hexdigest()[:16])
     response.headers["Cache-Control"] = "no-store"
-    return response
+    return response.make_conditional(request)
 
 
 @subscription_bp.route("/healthz")

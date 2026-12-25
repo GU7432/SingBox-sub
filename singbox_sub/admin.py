@@ -1,15 +1,15 @@
 from flask import redirect, render_template, url_for
 
-from .configs import config_path, list_configs, load_config_text
+from .configs import list_configs, load_config_text
 from .gitsync import load_state, repo_branch, sync_enabled, webhook_secret
 from .tokens import load_tokens
 
 
-def admin_redirect(message, message_type="ok", selected_config=None):
+def admin_redirect(message, message_type="ok", selected_config=None, anchor=None):
     args = {"message": message, "type": message_type}
     if selected_config:
         args["config"] = selected_config
-    return redirect(url_for("admin.index", **args))
+    return redirect(url_for("admin.index", _anchor=anchor, **args))
 
 
 def build_config_tree(configs):
@@ -47,15 +47,16 @@ def render_admin(message=None, message_type="ok", selected_config=None, selected
         if user_config in config_users:
             config_users[user_config].append(username)
 
-    selected_config = selected_config or (configs[0] if configs else None)
+    if selected_config not in configs:
+        if selected_config and not message:
+            message, message_type = f"找不到 config：{selected_config}", "error"
+        selected_config = configs[0] if configs else None
+        selected_json = None
 
+    # 驗證失敗時會帶回使用者輸入的內容，尚未存檔。
+    unsaved = selected_json is not None
     if selected_config and selected_json is None:
-        path = config_path(selected_config)
-        if path.exists():
-            selected_json = load_config_text(selected_config)
-        else:
-            selected_config = None
-            selected_json = ""
+        selected_json = load_config_text(selected_config)
 
     subscription_urls = {
         username: url_for(
@@ -77,6 +78,7 @@ def render_admin(message=None, message_type="ok", selected_config=None, selected
         subscription_urls=subscription_urls,
         selected_config=selected_config,
         selected_json=selected_json or "",
+        unsaved=unsaved,
         message=message,
         message_type=message_type,
         sync_enabled=sync_enabled(),

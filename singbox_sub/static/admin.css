@@ -145,7 +145,7 @@ textarea {
   opacity: 1;
 }
 
-input:not([type="checkbox"]),
+input,
 select {
   height: 40px;
 }
@@ -183,13 +183,6 @@ input[type="file"]::file-selector-button {
   cursor: pointer;
 }
 
-input[type="checkbox"] {
-  width: 17px;
-  height: 17px;
-  margin: 0;
-  accent-color: var(--accent);
-}
-
 button,
 .button {
   display: inline-flex;
@@ -223,6 +216,11 @@ button:hover,
 
 .soft:hover {
   background: var(--soft-hover);
+}
+
+button:disabled {
+  opacity: 0.6;
+  cursor: default;
 }
 
 .icon-button {
@@ -333,6 +331,41 @@ summary::-webkit-details-marker {
   color: var(--warn);
 }
 
+.toast {
+  position: fixed;
+  z-index: 1;
+  bottom: 24px;
+  left: 50%;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  border-radius: 14px;
+  padding: 8px 8px 8px 18px;
+  background: var(--text);
+  box-shadow: 0 8px 30px rgb(20 40 70 / 22%);
+  color: var(--surface);
+  overflow-wrap: anywhere;
+  transform: translateX(-50%);
+}
+
+.toast p {
+  min-width: 0;
+}
+
+.toast .icon-button {
+  color: inherit;
+}
+
+.toast .icon-button:hover {
+  background: rgb(128 128 128 / 30%);
+}
+
+.toast.error {
+  background: var(--danger);
+}
+
 .section-head {
   display: flex;
   flex-wrap: wrap;
@@ -361,6 +394,14 @@ summary::-webkit-details-marker {
 
 .user-row:hover {
   background: var(--hover);
+}
+
+.user-name {
+  min-width: 0;
+}
+
+.row-actions {
+  display: flex;
 }
 
 .user-row h3 {
@@ -424,20 +465,10 @@ summary::-webkit-details-marker {
 
 .user-form {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr)) auto auto;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
   gap: 14px;
   align-items: end;
   padding: 12px 12px 14px;
-}
-
-.checkbox-field {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  height: 40px;
-  margin: 0;
-  color: var(--text);
-  white-space: nowrap;
 }
 
 /* 設定檔 */
@@ -647,8 +678,13 @@ textarea,
   }
 
   .copy-button {
-    min-width: 0;
-    padding: 8px 12px;
+    grid-row: 3;
+    grid-column: 1 / -1;
+  }
+
+  .row-actions {
+    grid-row: 1;
+    grid-column: 4;
   }
 
   .user-form,

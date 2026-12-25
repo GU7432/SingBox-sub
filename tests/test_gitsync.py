@@ -68,6 +68,7 @@ class GitSyncTest(unittest.TestCase):
         self.assertEqual(configs.list_configs(), ["home/phone.json", "公司/筆電 1.json"])
         self.bind("公司/筆電 1.json")
         self.assertEqual(self.client.get("/sub?u=u&t=t").get_data(as_text=True), "{}")
+        self.assertNotIn("設定檔已不在 repo", self.client.get("/admin", auth=("admin", "pw")).get_data(as_text=True))
         page = self.client.get("/admin?config=home/phone.json", auth=("admin", "pw"))
         self.assertEqual(page.status_code, 200)
         self.assertIn("readonly", page.get_data(as_text=True))
@@ -90,6 +91,7 @@ class GitSyncTest(unittest.TestCase):
         self.commit({"home/phone.json": None, "公司/筆電 1.json": None, "new.json": "{}"})
         state = gitsync.run_sync()
         self.assertEqual(state["retained"], ["home/phone.json"])
+        self.assertIn("設定檔已不在 repo", self.client.get("/admin", auth=("admin", "pw")).get_data(as_text=True))
         self.assertEqual(configs.list_configs(), ["home/phone.json", "new.json"])
         self.assertFalse((self.configs / "公司").exists())
         self.bind("new.json")
@@ -139,8 +141,8 @@ class GitSyncTest(unittest.TestCase):
         gitsync.run_sync()
         page = self.client.get("/admin?config=home/phone.json", auth=("admin", "pw")).get_data(as_text=True)
         self.assertIn('<optgroup label="公司/">', page)
-        self.assertEqual(page.count('<details class="config-folder" open>'), 1)
-        self.assertEqual(page.count('<details class="config-folder" >'), 1)
+        self.assertIn('data-path="home/" open>', page)
+        self.assertIn('data-path="公司/" >', page)
 
     def test_config_names(self):
         for name in ("../a.json", "a/../b.json", "/a.json", "a//b.json", ".git/a.json", "a\\b.json", "a.txt"):
