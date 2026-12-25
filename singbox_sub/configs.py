@@ -1,6 +1,5 @@
+import json
 import os
-
-import ujson as json
 
 from .settings import CONFIG_DIR
 from .storage import atomic_write_text

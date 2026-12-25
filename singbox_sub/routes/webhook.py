@@ -1,7 +1,7 @@
 import hashlib
 import hmac
+import json
 
-import ujson as json
 from flask import Blueprint, abort, request
 
 from ..gitsync import repo_branch, sync_enabled, trigger_sync, webhook_secret

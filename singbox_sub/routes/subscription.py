@@ -1,7 +1,7 @@
 import hashlib
+import json
 import time
 
-import ujson as json
 from flask import Blueprint, Response, abort, request
 
 from ..auth import client_ip

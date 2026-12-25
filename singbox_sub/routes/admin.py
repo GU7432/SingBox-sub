@@ -1,7 +1,12 @@
 from flask import Blueprint, abort, redirect, request, url_for
 
 from ..admin import admin_redirect, render_admin
-from ..auth import admin_auth_required, generate_token, username_is_valid
+from ..auth import (
+    admin_auth_required,
+    generate_token,
+    reject_cross_site_post,
+    username_is_valid,
+)
 from ..configs import (
     config_path,
     create_config,
@@ -15,6 +20,7 @@ from ..gitsync import SyncError, load_state, run_sync, sync_enabled
 from ..tokens import load_tokens, save_tokens
 
 admin_bp = Blueprint("admin", __name__, url_prefix="/admin")
+admin_bp.before_request(reject_cross_site_post)
 
 READ_ONLY_MESSAGE = "config 由 git repo 管理，請到 repo 修改後 push。"
 

@@ -4,6 +4,7 @@ repo 是唯一來源：先檢查 repo 內所有 JSON，全部通過才寫入；�
 """
 
 import base64
+import json
 import logging
 import os
 import signal
@@ -14,8 +15,6 @@ import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from urllib.parse import urlsplit
-
-import ujson as json
 
 from .configs import config_path, parse_json_text, prune_empty_dirs, sanitize_config_name
 from .settings import CONFIG_BACKUP_DIR, SYNC_STATE_PATH

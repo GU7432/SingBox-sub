@@ -126,8 +126,19 @@ docker run --rm -p 8000:8000 -e ADMIN_PASSWORD=your-strong-password -v ./data:/a
 ```
 
 ## Docker Compose
-Set `ADMIN_PASSWORD` in `docker-compose.yml` or through your deployment
-environment before opening `/admin`.
+`docker-compose.yml` has no default password. Put one in a `.env` file next to it,
+otherwise compose refuses to start:
+
+```text
+ADMIN_PASSWORD=your-strong-password
+```
+
+## Reverse proxy
+
+`TRUSTED_PROXY_COUNT` (default `1`) is the number of reverse proxies in front of
+the app. It decides which `X-Forwarded-For` entry is used for `ip_whitelist`. Use
+`0` when the app is exposed directly, and `2` for setups like Cloudflare + nginx.
+A wrong value makes the whitelist match the wrong address, or lets clients fake it.
 
 ## Notes
 

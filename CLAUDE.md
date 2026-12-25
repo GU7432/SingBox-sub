@@ -61,7 +61,8 @@ data/                            — Runtime data (not committed; Docker volume)
 
 - **App factory pattern** (`create_app()` in `app.py`) — allows gunicorn or dev server to create the app.
 - **Blueprints** — `admin_bp` (prefix `/admin`), `webhook_bp` (`/webhook/gitea`) and `subscription_bp` (root `/sub` and `/healthz`).
-- **ProxyFix middleware** — configured for 1 proxy hop (`x_for=1, x_proto=1, x_host=1`), expecting a reverse proxy in front.
+- **ProxyFix middleware** — trusts `TRUSTED_PROXY_COUNT` hops of `X-Forwarded-For` (default 1, `0` disables it). Use `request.remote_addr` via `client_ip()`; never parse the header directly, clients can forge it.
+- **CSRF** — `reject_cross_site_post()` runs before every admin request and checks `Sec-Fetch-Site`, then `Origin`.
 - **Atomic file writes** — `storage.atomic_write_text()` writes via temp file + `os.replace` to avoid partial writes.
 - **Config name validation** — `sanitize_config_name()` enforces `.json` extension, no path traversal, no dot-prefixed segments; `/` denotes subfolders (`home/phone.json`).
 - **Git sync** — enabled by `CONFIG_REPO_URL`; the repo is the only source, so config editing in the GUI is read-only. All JSON must parse before anything is written. Triggered by signed webhook, polling, startup and the GUI button. Assumes a single process.
@@ -78,6 +79,6 @@ data/                            — Runtime data (not committed; Docker volume)
 
 ### Dependencies
 
-- Python 3.10 (hard-pinned in `pyproject.toml` and `.python-version`)
-- Flask 3.0, gunicorn, PyYAML, ujson, python-dotenv
+- Python 3.13 (hard-pinned in `pyproject.toml` and `.python-version`)
+- Flask 3.0, gunicorn, PyYAML, python-dotenv
 - Dependency management: `uv` (astral-sh), with `uv.lock` for reproducible builds
